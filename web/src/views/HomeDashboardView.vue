@@ -159,6 +159,13 @@ const dayDiff = (iso: string | null | undefined) => {
   return Math.round((a - b) / 86400000)
 }
 
+/** 首页看板显示/倒计时的「结束」时刻：时间段任务取 end_at，普通任务取 due_at。
+ *  之前这里直接用 due_at，而时间段任务的 due_at 等于开始时间（12/8 08:24），
+ *  于是首页把「结束」写成开始时间、剩余也少算成 7 天，和其它页面（12/12 23:59）对不上。 */
+function endAtOf(item: ReminderItem): string | null {
+  return item.end_at || item.due_at || null
+}
+
 /** 级别字：急（逾期）/ 今 / 明 / 后 / 周几 / 日期 —— 用户要求「用 '今''急'等字区分级别」。 */
 function levelOf(item: ReminderItem): { level: string; tone: string } {
   if (item.completed_at) return { level: '完', tone: 'bg-slate-500/10 text-muted-foreground' }
@@ -235,17 +242,18 @@ function gotoList(row: Row) {
 /** 每行末尾的倒计时：逾期的写「已逾期 N 天」，其余的写「剩余 天 时:分」。 */
 function remainingOf(row: Row) {
   if (row.level === '急') {
-    const days = dayDiff(row.item.due_at)
+    const days = dayDiff(endAtOf(row.item))
     const late = days === null ? 0 : Math.max(0, -days)
     return late > 0 ? `已逾期 ${late} 天` : '已逾期'
   }
-  return remainingText(row.item.due_at, clockNow.value)
+  return remainingText(endAtOf(row.item), clockNow.value)
 }
 
 /** 剩余不足 24 小时：只有倒计时那段转红，整行其它字保持原色（用户 2026-10-20）。 */
 function remainingUrgent(item: ReminderItem) {
-  if (!item.due_at) return false
-  const at = new Date(item.due_at).getTime()
+  const raw = endAtOf(item)
+  if (!raw) return false
+  const at = new Date(raw).getTime()
   if (!Number.isFinite(at)) return false
   return at - clockNow.value < 24 * 3_600_000
 }
@@ -262,7 +270,7 @@ function formatCreated(item: ReminderItem) {
 }
 
 function formatDue(item: ReminderItem) {
-  const raw = item.due_at
+  const raw = endAtOf(item)
   if (!raw) return '未设日期'
   const d = new Date(raw)
   const days = dayDiff(raw)
