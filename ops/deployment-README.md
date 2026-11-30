@@ -236,6 +236,33 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
 
 ## 变更记录
 
+### 2026-11-30：0.50.1 发版（201 / 200 / 沙箱）——首页看板时间段任务结束/倒计时修复
+
+> **0.50.1**：源码提交 `d23c6ef`（tag `v0.50.1`）；镜像
+> `ghcr.io/magicindex/workordernote:0.50.1` /
+> `192.168.3.200:3000/cyberzero/workordernote:0.50.1` =
+> `sha256:b9e45fa13a980040178f52b3ca0203843943eddc6d643abcdf59d97686cc2aff`（93 MB；
+> registry manifest `sha256:5d2a6c2b8192a289663227f1b6d861e94f6e0e1239dabf9d31a4fcac816eb0bd`）。
+> `/api/version` = `0.50.1 / d23c6ef`。
+
+- 改动：首页看板「结束」、倒计时、<24h 标红、逾期天数改用 `endAtOf(item) = end_at || due_at`；
+  时间段任务不再把开始时间当结束；级别 / 14 天窗口 / 排序仍按开始日。
+- 201（08:58）：备份 `tmp/pre-0501-20261130-085826/`（SQLite 在线备份 + compose + 旧容器 inspect，
+  `integrity_check = ok`）；compose 改 `ghcr.io/magicindex/workordernote:0.50.1` → 重建 healthy。
+- 沙箱 8908（08:59）：备份 `tmp/pre-0501-sandbox-20261130-085826/`（完整性 ok）；换 `workordernote:0.50.1` 重建，healthy。
+- 200（08:59）：备份 `docker-compose.yml.bak-pre0501-20261130` / `data.bak-pre0501-20261130.tgz`；
+  `docker pull 127.0.0.1:3000/cyberzero/workordernote:0.50.1` → compose 改 tag → 重建 healthy。
+- 发布包 `release/0.50.1/`：Linux tar 21,785,734 B（sha256 `4acc1c0f0d6fe7373994d689769aaff673ca302b17c7a0eba0920de1fd022e83`）、
+  fpk 22,054,498 B（sha256 `84c29c92a26f97590c681eac761431e73b26d03f32dc3af96e2abeb67f8f3668`）、
+  screenshots zip 1,523,403 B、compose、SHA256SUMS（`sha256sum -c` 全 OK）。
+- 仓库与 Release：Gitea / GitHub `main` 均在 `d23c6ef`，tag `v0.50.1` 已推；
+  Gitea Release `v0.50.1`（id `279`）、GitHub Release `v0.50.1`（id `462797078`）
+  各上传 5 个资产（SHA256SUMS / compose / 截图 / Linux tar / fpk）。
+- 验证：201 的 4486 号任务首页「结束 12月12日 23:59 / 剩余 12 天」；201 / 200 / 沙箱
+  `verify-217` 各 8/8；三台 `/api/version` = `0.50.1 / d23c6ef`，`/api/health` ok。
+- 回滚：compose 改回 `0.50.0`（201 ghcr / 200 127.0.0.1）或热修复 `0.50.0-hotfix-20261130` 后重建；
+  数据备份见上。
+
 ### 2026-11-30：0.50.0 热修复（201 / 200 / 沙箱）——首页看板时间段任务改用 end_at
 
 > **热修复，不发版**：版本号仍 `0.50.0`，源码提交 `366ab4c`；镜像
