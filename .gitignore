@@ -92,3 +92,7 @@ workordernote-deploy/
 publish-assets/
 # Vite 临时缓存
 .vite/
+
+# 构建脚本在 server/ 下生成的临时平台二进制（build-all / build-fnpack / 本地镜像构建）
+server/reminder-linux-*
+server/workordernote-*-linux-*

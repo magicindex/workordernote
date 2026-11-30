@@ -236,6 +236,30 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
 
 ## 变更记录
 
+### 2026-11-30：0.50.0 热修复（201 / 200 / 沙箱）——首页看板时间段任务改用 end_at
+
+> **热修复，不发版**：版本号仍 `0.50.0`，源码提交 `366ab4c`；镜像
+> `0.50.0-hotfix-20261130` = `sha256:d2d03872e5996c04cc2f5ad1f64e45c590df29bfe9496deb89eeed33ab0d76b0`
+> （93 MB；manifest `sha256:a5dcb11f16aa1f2937a3f685262d7e7ed390a0885284c78986c36d23800ccbb3`）。
+> `/api/version` = `0.50.0 / 366ab4c`。
+
+- 问题：首页看板「结束」、倒计时、<24h 标红、逾期天数都用 `due_at`；时间段任务的 `due_at`
+  等于开始时间（12/8 08:24），真实结束在 `end_at`（12/12 23:59），于是首页少算到开始日。
+- 修法：新增 `endAtOf(item) = end_at || due_at`，上述四处统一用它；级别 / 14 天窗口 / 排序
+  仍按 `due_at`（开始日），与列表按天分组、日历归格一致。回归用例 `verify-217` 8/8。
+- 201（08:50）：备份 `tmp/pre-hotfix-20261130-084956/`（SQLite 在线备份 + compose + 旧容器 inspect）；
+  compose 改 `ghcr.io/magicindex/workordernote:0.50.0-hotfix-20261130` → 重建 healthy。
+- 沙箱 8908（08:50）：备份 `tmp/pre-hotfix-sandbox-20261130-084956/`；换 hotfix 镜像重建，healthy。
+- 200（08:51）：备份 `docker-compose.yml.bak-prehotfix-20261130` / `data.bak-prehotfix-20261130.tgz`；
+  `docker pull 127.0.0.1:3000/cyberzero/workordernote:0.50.0-hotfix-20261130` → compose 改 tag →
+  `docker compose up -d --force-recreate --pull never`，healthy。
+- 验证：201 的 4486 号任务首页显示「结束 12月12日 23:59 / 剩余 12 天」；200 与沙箱
+  `verify-217` 各 8/8；三台 `/api/version` = `0.50.0 / 366ab4c`，`/api/health` ok。
+- 镜像已推 GHCR / Gitea 的 `:0.50.0-hotfix-20261130` 与 `:0.50.0-hotfix`；
+  未改 `:0.50.0` / `:latest`，未动 0.50.0 的 Release 资产与 tag。
+- 回滚：201 把 compose 改回 `ghcr.io/magicindex/workordernote:0.50.0`；200 改回
+  `127.0.0.1:3000/cyberzero/workordernote:0.50.0`；沙箱换回 `workordernote:0.50.0`，再重建。
+
 ### 2026-11-27：0.50.0 发版（201 / 200 / 沙箱）——打赏页面 + 鎏金咖啡杯入口
 
 > **0.50.0**：源码提交 `beacc8c`（tag `v0.50.0`）；镜像
