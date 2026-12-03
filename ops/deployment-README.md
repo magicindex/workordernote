@@ -236,6 +236,19 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
 
 ## 变更记录
 
+### 2026-12-03：0.50.1 应用中心签名包（未上传开发者中心）
+
+- 使用已导入的 fnOS 开发者证书（`CN=fnOS Development: dev_61e67b1c42`）重新打包 0.50.1：
+  `fnpack` 1.3.3，包内已生成 `META-INF/signature.json`、`checksums.json`、`developer.crt`。
+- `fnpack/manifest` 更新：包名保持 `workordernote`、版本 0.50.1、维护者/发布者 URL 改为公开
+  GitHub、`changelog` 写入 0.50.0/0.50.1 更新说明；`app.json` 版本同步 0.50.1。
+- 签名 fpk：`release/0.50.1/workordernote_0.50.1_amd64.fpk`（22,057,113 B，
+  sha256 `fd2eb7970853efd2d3b02bdcc9dae25501b767a9d5b13bc2866769b6e789c78b`）；
+  已替换 Gitea / GitHub Release `v0.50.1` 的 fpk 与 SHA256SUMS 资产。
+- 上传开发者中心：**未完成**。`https://developer.fnnas.com/console` 当前是登录页，
+  需要开发者账号邮箱、密码与 6 位验证码；当前会话没有这些凭据。签名包已就绪，登录后
+  在「应用 → 新版本 → 上传」选择该 fpk 即可；包名需与开发者中心应用一致（当前包名 `workordernote`）。
+
 ### 2026-11-30：0.50.1 发版（201 / 200 / 沙箱）——首页看板时间段任务结束/倒计时修复
 
 > **0.50.1**：源码提交 `d23c6ef`（tag `v0.50.1`）；镜像

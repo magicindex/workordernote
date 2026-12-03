@@ -212,6 +212,22 @@ docker build -f Dockerfile.custom \
 > tzdata 不是可选项：服务端多处调用 `time.LoadLocation("Asia/Shanghai")`，
 > 缺失时返回 `nil`，紧接着的 `now.In(loc)` 会 panic。
 
+## fnOS 应用包（应用中心）
+
+`scripts/build-fnpack.sh` 会生成 `release/<VERSION>/workordernote_<VERSION>_amd64.fpk`。上架应用中心必须使用当前开发者证书签名的包：
+
+```bash
+fnpack cert status                 # 应显示 Developer certificate is ready
+VERSION=$(cat VERSION) bash scripts/build-fnpack.sh
+```
+
+- 包名 `workordernote` 必须与开发者中心创建的应用包名一致；
+- 包内应有 `META-INF/signature.json`、`META-INF/checksums.json`、`META-INF/developer.crt`；
+  `fnpack build --nosign` 只用于本地调试，不能上传应用中心；
+- `manifest` 的 `maintainer_url` / `distributor_url` 使用公开仓库，`changelog` 写当前版本更新说明；
+- 0.50.1 签名包：`release/0.50.1/workordernote_0.50.1_amd64.fpk`（22,057,113 B），
+  SHA-256 `fd2eb7970853efd2d3b02bdcc9dae25501b767a9d5b13bc2866769b6e789c78b`。
+
 ## 版本号规则
 
 - **软件版本**：根目录 `VERSION` 文件，格式 `主版本号.小版本号.修正号`。

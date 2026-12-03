@@ -1,16 +1,16 @@
 appname                    = workordernote
-version                    = 0.0.1
+version                    = 0.50.1
 display_name               = 工作序记
 desc                       = """
-任务、记事与日历一体的提醒应用：清单管理、定时提醒、记事归档、月历总览，支持站内消息、电子邮件、短信、飞书机器人和 QQ 机器人通知。
+任务、记事与日历一体的提醒应用：清单管理、定时提醒、记事归档、月历总览，支持站内消息、电子邮件、飞书机器人和 QQ 机器人通知。
 本应用基于开源项目 TechFunWay/reminders（MIT 许可）衍生开发，原项目著作权与出处均予保留。
 """
 source                     = thirdparty
 platform                   = x86
 maintainer                 = 工作序记（WorkOrderNote）
-maintainer_url             = http://192.168.3.200:3000/cyberzero/workordernote
+maintainer_url             = https://github.com/magicindex/workordernote
 distributor                = 工作序记（WorkOrderNote）
-distributor_url            = http://192.168.3.200:3000/cyberzero/workordernote
+distributor_url            = https://github.com/magicindex/workordernote
 os_min_version             = 1.0.0
 ctl_stop                   = true
 desktop_uidir              = ui
@@ -19,12 +19,11 @@ service_port               = 8906
 checkport                  = false
 disable_authorization_path = false
 changelog                  = """
-v0.0.1 更新：
-1. 更名为「工作序记」（WorkOrderNote），版本号从 0.0.1 起算
-2. 新增「记事」类型：任务需确认完成，记事保存即归档、不发送通知
-3. 「已完成」支持按时间段查看，并接入重复提醒的完整完成历史
-4. 新增全屏日历视图，顶栏可切换「列表 / 日历」
-5. 新增默认清单设定
-6. 移除赞赏/付费提示，保留原项目信息与 MIT 许可声明
-功能基线：上游 v0.3.0
+v0.50.1 更新：
+1. 修复首页看板把时间段任务的开始时间当成结束时间；结束与倒计时改用真实结束时间
+2. 首页「12/8 – 12/12」的任务现在与列表 / 日历 / 详情一致显示 12/12 23:59 和剩余 12 天
+v0.50.0 更新：
+1. 新增打赏页面与顶栏唯一鎏金咖啡杯入口
+2. 微信 / 支付宝真实赞赏码，赞赏完全自愿
+3. 手机端「清单」托盘图标与课程表 / 系统清单 / 垃圾箱统一
 """
