@@ -221,12 +221,15 @@ fnpack cert status                 # 应显示 Developer certificate is ready
 VERSION=$(cat VERSION) bash scripts/build-fnpack.sh
 ```
 
-- 包名 `workordernote` 必须与开发者中心创建的应用包名一致；
+- 本地安装包名 `workordernote`；应用中心上架包名是 **`com.cyberzero.workordernote`**（开发者中心注册名）；
 - 包内应有 `META-INF/signature.json`、`META-INF/checksums.json`、`META-INF/developer.crt`；
   `fnpack build --nosign` 只用于本地调试，不能上传应用中心；
 - `manifest` 的 `maintainer_url` / `distributor_url` 使用公开仓库，`changelog` 写当前版本更新说明；
-- 0.50.1 签名包：`release/0.50.1/workordernote_0.50.1_amd64.fpk`（22,057,113 B），
-  SHA-256 `fd2eb7970853efd2d3b02bdcc9dae25501b767a9d5b13bc2866769b6e789c78b`。
+- 上架包默认端口 **8907**（本地版仍是 8906，可并存）；桌面入口 ID 因 fnOS 32 字符限制缩短为
+  `com.cyberzero.workordernote.m` / `.l`；
+- 0.50.1 签名包：
+  - 本地版：`release/0.50.1/workordernote_0.50.1_amd64.fpk`（22,057,113 B，sha256 `fd2eb797…`）
+  - 应用中心版：`release/0.50.1/com.cyberzero.workordernote_0.50.1_amd64.fpk`（22,028,572 B，sha256 `32485d16…`）
 
 ## 版本号规则
 

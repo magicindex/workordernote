@@ -242,12 +242,18 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   `fnpack` 1.3.3，包内已生成 `META-INF/signature.json`、`checksums.json`、`developer.crt`。
 - `fnpack/manifest` 更新：包名保持 `workordernote`、版本 0.50.1、维护者/发布者 URL 改为公开
   GitHub、`changelog` 写入 0.50.0/0.50.1 更新说明；`app.json` 版本同步 0.50.1。
-- 签名 fpk：`release/0.50.1/workordernote_0.50.1_amd64.fpk`（22,057,113 B，
+- 本地签名包：`release/0.50.1/workordernote_0.50.1_amd64.fpk`（22,057,113 B，
   sha256 `fd2eb7970853efd2d3b02bdcc9dae25501b767a9d5b13bc2866769b6e789c78b`）；
   已替换 Gitea / GitHub Release `v0.50.1` 的 fpk 与 SHA256SUMS 资产。
+- 应用中心上架包（用户指定包名 **`com.cyberzero.workordernote`**）：
+  `release/0.50.1/com.cyberzero.workordernote_0.50.1_amd64.fpk`（22,028,572 B，
+  sha256 `32485d16628b1faa80efb320baf3f71746993062b6afee45b2bac72a3d468e23`）。
+  网关前缀 `/app/com.cyberzero.workordernote`，默认端口 8907；
+  桌面入口 ID 受 fnOS 32 字符限制缩短为 `com.cyberzero.workordernote.m` / `.l`；
+  包内已签名，`app/ui` 已按新前缀重建并实测登录 / 打赏页 / 二维码正常。
 - 上传开发者中心：**未完成**。`https://developer.fnnas.com/console` 当前是登录页，
-  需要开发者账号邮箱、密码与 6 位验证码；当前会话没有这些凭据。签名包已就绪，登录后
-  在「应用 → 新版本 → 上传」选择该 fpk 即可；包名需与开发者中心应用一致（当前包名 `workordernote`）。
+  需要开发者账号邮箱、密码与 6 位验证码；当前会话没有这些凭据。上架包已就绪，
+  登录后在「应用 → 新版本 → 上传」选择 `com.cyberzero.workordernote_0.50.1_amd64.fpk`。
 
 ### 2026-11-30：0.50.1 发版（201 / 200 / 沙箱）——首页看板时间段任务结束/倒计时修复
 
