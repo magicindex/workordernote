@@ -245,15 +245,13 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
 - 本地签名包：`release/0.50.1/workordernote_0.50.1_amd64.fpk`（22,057,113 B，
   sha256 `fd2eb7970853efd2d3b02bdcc9dae25501b767a9d5b13bc2866769b6e789c78b`）；
   已替换 Gitea / GitHub Release `v0.50.1` 的 fpk 与 SHA256SUMS 资产。
-- 应用中心上架包（用户指定包名 **`com.cyberzero.workordernote`**）：
-  `release/0.50.1/com.cyberzero.workordernote_0.50.1_amd64.fpk`（22,028,572 B，
-  sha256 `32485d16628b1faa80efb320baf3f71746993062b6afee45b2bac72a3d468e23`）。
-  网关前缀 `/app/com.cyberzero.workordernote`，默认端口 8907；
-  桌面入口 ID 受 fnOS 32 字符限制缩短为 `com.cyberzero.workordernote.m` / `.l`；
-  包内已签名，`app/ui` 已按新前缀重建并实测登录 / 打赏页 / 二维码正常。
-- 上传开发者中心：**未完成**。`https://developer.fnnas.com/console` 当前是登录页，
-  需要开发者账号邮箱、密码与 6 位验证码；当前会话没有这些凭据。上架包已就绪，
-  登录后在「应用 → 新版本 → 上传」选择 `com.cyberzero.workordernote_0.50.1_amd64.fpk`。
+- 应用中心上架包最终改为 **Docker 形式**（用户指定包名 **`com.cyberzero.workordernote`**）：
+  `release/0.50.1/com.cyberzero.workordernote_0.50.1_amd64.fpk`（175,843 B，
+  sha256 `69e3415dcb438b2060ea17dbbc232a25185ff09eedf4bac2c8bba7f189d8e62f`）。
+  Docker 镜像 `ghcr.io/magicindex/workordernote:0.50.1`，端口 8907，数据 `${TRIM_PKGVAR}/data`；
+  包内已签名，Docker Compose 实测容器启动、`/api/health`、`/api/version`、首页 200 正常。
+- 上传开发者中心：**已上传成功并通过安装包解析**（2026-12-04）。原生 9.55 MB / 11.4 MB 包均因
+  开发者中心包大小限制报「安装文件不完整」；Docker 包 172 KB 一次通过。待提交审核/发布。
 
 ### 2026-11-30：0.50.1 发版（201 / 200 / 沙箱）——首页看板时间段任务结束/倒计时修复
 

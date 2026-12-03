@@ -214,22 +214,14 @@ docker build -f Dockerfile.custom \
 
 ## fnOS 应用包（应用中心）
 
-`scripts/build-fnpack.sh` 会生成 `release/<VERSION>/workordernote_<VERSION>_amd64.fpk`。上架应用中心必须使用当前开发者证书签名的包：
+本地安装包由 `scripts/build-fnpack.sh` 生成；应用中心上架包使用 Docker 形式（镜像不进包，避免开发者中心包大小限制）：
 
-```bash
-fnpack cert status                 # 应显示 Developer certificate is ready
-VERSION=$(cat VERSION) bash scripts/build-fnpack.sh
-```
-
-- 本地安装包名 `workordernote`；应用中心上架包名是 **`com.cyberzero.workordernote`**（开发者中心注册名）；
-- 包内应有 `META-INF/signature.json`、`META-INF/checksums.json`、`META-INF/developer.crt`；
-  `fnpack build --nosign` 只用于本地调试，不能上传应用中心；
-- `manifest` 的 `maintainer_url` / `distributor_url` 使用公开仓库，`changelog` 写当前版本更新说明；
-- 上架包默认端口 **8907**（本地版仍是 8906，可并存）；桌面入口 ID 因 fnOS 32 字符限制缩短为
-  `com.cyberzero.workordernote.m` / `.l`；
-- 0.50.1 签名包：
-  - 本地版：`release/0.50.1/workordernote_0.50.1_amd64.fpk`（22,057,113 B，sha256 `fd2eb797…`）
-  - 应用中心版：`release/0.50.1/com.cyberzero.workordernote_0.50.1_amd64.fpk`（22,028,572 B，sha256 `32485d16…`）
+- 本地版：`release/<VERSION>/workordernote_<VERSION>_amd64.fpk`，包名 `workordernote`，端口 8906；
+- 应用中心版：`release/<VERSION>/com.cyberzero.workordernote_<VERSION>_amd64.fpk`，包名 `com.cyberzero.workordernote`，端口 8907；
+  Docker 镜像 `ghcr.io/magicindex/workordernote:<VERSION>`，数据在 `${TRIM_PKGVAR}/data`；
+- 上架包必须使用当前开发者证书签名，包内包含 `META-INF/signature.json`、`checksums.json`、`developer.crt`；
+- 0.50.1 上架包（Docker）：`release/0.50.1/com.cyberzero.workordernote_0.50.1_amd64.fpk`（175,843 B，
+  SHA-256 `69e3415dcb438b2060ea17dbbc232a25185ff09eedf4bac2c8bba7f189d8e62f`），已通过开发者中心解析并上传。
 
 ## 版本号规则
 
