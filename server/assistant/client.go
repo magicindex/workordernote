@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"smallgo/server/logger"
 )
 
 // 上游响应体的读取上限：模型回答正常在几百 KB 以内，1MB 足够，也避免一个
@@ -112,6 +114,11 @@ type chatRequest struct {
 	Messages  []Message `json:"messages"`
 	Stream    bool      `json:"stream"`
 	KeepAlive string    `json:"keep_alive,omitempty"`
+	// ReasoningEffort 只在「思考模型只吐思维链、没有正文」时用于重试：
+	// 本机 Ollama 的 OpenAI 兼容接口认 "none"（关掉思考），别的服务商不保证
+	// 支持，所以只有 provider=ollama 的重试请求才带（omitempty 保证普通请求
+	// 不带这个字段，不打扰其它上游）。
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 type chatResponse struct {
@@ -159,8 +166,38 @@ func (c *client) Chat(ctx context.Context, messages []Message) (ChatResult, erro
 		reasoning = reasoningOf(parsed.Choices[0].Message)
 	}
 	if reply == "" {
-		// 200 也可能什么都没返回。分开说：本地「思考模型」是这个场景里最常见的
-		// 一个坑（思维链占满了输出），把「换哪个模型」直接写进提示里。
+		// 200 也可能什么都没返回。本地「思考模型」是这个场景里最常见的一个坑：
+		// qwen3.5:4b 这类模型会把输出预算全花在思维链上，content 留空。Ollama 的
+		// OpenAI 兼容接口支持 reasoning_effort:"none" 关掉思考，所以先用同一份
+		// 对话自动重问一次；拿到正文就正常返回，不再把用户挡在错误页上。
+		if reasoning != "" && c.provider == "ollama" {
+			retry := payload
+			retry.ReasoningEffort = "none"
+			var second chatResponse
+			retryErr := c.do(ctx, http.MethodPost, c.chatEndpoint(), retry, &second)
+			if retryErr == nil && len(second.Choices) > 0 {
+				retryReply := strings.TrimSpace(second.Choices[0].Message.Content)
+				if retryReply != "" {
+					logger.Info("assistant: 思考模型只返回了思维链（%s），已关闭思考重试并拿到正文", c.model)
+					model := strings.TrimSpace(second.Model)
+					if model == "" {
+						model = c.model
+					}
+					return ChatResult{
+						Reply:            retryReply,
+						Model:            model,
+						PromptTokens:     second.Usage.PromptTokens,
+						CompletionTokens: second.Usage.CompletionTokens,
+					}, nil
+				}
+			}
+			if retryErr != nil {
+				logger.Warn("assistant: 关闭思考重试失败（model=%s）：%v", c.model, retryErr)
+			}
+			return ChatResult{}, &apiError{
+				Message: "这个模型只输出了思考过程（qwen3、deepseek-r1 这类「思考模型」），自动关闭思考重试后仍然没有正式回答；可以换一个非思考模型（如 qwen2.5），本地小机器上它答得也快",
+			}
+		}
 		if reasoning != "" {
 			return ChatResult{}, &apiError{
 				Message: "这个模型只输出了思考过程（qwen3、deepseek-r1 这类「思考模型」），没有给出正式回答；换一个非思考模型（如 qwen2.5）更好，本地小机器上它答得也快",

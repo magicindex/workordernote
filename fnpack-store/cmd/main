@@ -1,0 +1,30 @@
+#!/bin/bash
+# 工作序记（应用中心 Docker 版）运行状态。
+#
+# 容器由飞牛应用中心按 config/resource 里的 docker-project 声明启动/停止，
+# 所以 start/stop 不在这里再操作 Docker，只需准确回答 status。
+
+CONTAINER_NAME="__CONTAINER__"
+
+is_running() {
+    docker inspect "$CONTAINER_NAME" 2>/dev/null | grep -q '"Status": "running"'
+}
+
+case "$1" in
+    start)
+        exit 0
+        ;;
+    stop)
+        exit 0
+        ;;
+    status)
+        if is_running; then
+            exit 0
+        fi
+        exit 3
+        ;;
+    *)
+        echo "Unknown command: $1" > "$TRIM_TEMP_LOGFILE"
+        exit 1
+        ;;
+esac

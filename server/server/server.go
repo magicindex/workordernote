@@ -329,6 +329,15 @@ func listen(cfg config.Config) ([]listenerBinding, error) {
 		tcpListener.Close()
 		return nil, fmt.Errorf("listen on gateway socket: %w", err)
 	}
+	// 网关以系统自己的身份连接这个 Socket。Docker 版容器以 root 运行、原生版以
+	// 包用户运行，Socket 默认只有属主可写；系统网关进程的身份与它并不保证一致，
+	// 权限一挡就是「应用页面打得开、点飞牛登录/打开就 502」。飞牛生态里的应用
+	// 一律把网关 Socket 放成 0666（连接仍受 Socket 所在目录的权限约束）。
+	if err := os.Chmod(cfg.GatewaySocket, 0666); err != nil {
+		listener.Close()
+		tcpListener.Close()
+		return nil, fmt.Errorf("chmod gateway socket: %w", err)
+	}
 	return append(listeners, listenerBinding{Listener: listener, IsFnOSGateway: true}), nil
 }
 
@@ -491,7 +500,15 @@ func NewRouter(cfg config.Config, db *gorm.DB, jwtSecret string) *gin.Engine {
 		appGroup.GET("/sw.js", func(c *gin.Context) {
 			c.Header("Content-Type", "application/javascript; charset=utf-8")
 			c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
-			c.Header("Service-Worker-Allowed", "/")
+			// SW 的作用域必须止步于本应用：飞牛统一网关下应用挂在
+			// /app/<前缀>/，若这里写 "/" 就等于让工作序记的 SW 接管整个
+			// fnOS 域（其它系统页面/应用的导航都会被它 respondWith）。
+			// 非飞牛模式挂在根路径，作用域自然是 "/"。
+			allowed := "/"
+			if cfg.FnOSApp {
+				allowed = strings.TrimSuffix(cfg.GatewayPrefix, "/") + "/"
+			}
+			c.Header("Service-Worker-Allowed", allowed)
 			c.File(cfg.WebDir + "/sw.js")
 		})
 		// Gateway trampoline: served on the gateway prefix with the real

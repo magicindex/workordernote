@@ -13,7 +13,11 @@
  *   · /api/** 与所有非 GET —— 一律不碰，直接走网络。
  */
 const CACHE = 'workordernote-v2'
-const PRECACHE = ['/index.html', '/manifest.webmanifest', '/favicon-192.png', '/favicon-512.png']
+// 应用可能挂在飞牛统一网关的子路径（/app/<前缀>/）下，也可能在根路径。
+// 以 sw.js 自己所在目录为基准，别写死根路径——否则在网关下预缓存会去抓
+// fnOS 系统首页，/assets 与 /api 的判断也会落空。
+const BASE = new URL('./', self.location.href).pathname
+const PRECACHE = [BASE, BASE + 'manifest.webmanifest', BASE + 'favicon-192.png', BASE + 'favicon-512.png']
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -68,13 +72,13 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url)
   if (url.origin !== self.location.origin) return
-  if (url.pathname.startsWith('/api/')) return
+  if (url.pathname.startsWith(BASE + 'api/')) return
 
   if (req.mode === 'navigate') {
-    event.respondWith(networkFirst(req, '/index.html'))
+    event.respondWith(networkFirst(req, BASE))
     return
   }
-  if (url.pathname.startsWith('/assets/')) {
+  if (url.pathname.startsWith(BASE + 'assets/')) {
     event.respondWith(cacheFirst(req))
     return
   }

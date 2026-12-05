@@ -1,0 +1,14 @@
+{
+    ".url": {
+        "__APPNAME__.m": {
+            "title": "工作序记",
+            "icon": "images/icon_{0}.png",
+            "type": "iframe",
+            "protocol": "",
+            "gatewayPrefix": "__GATEWAY_PREFIX__",
+            "gatewaySocket": "__GATEWAY_SOCKET__",
+            "url": "__GATEWAY_PREFIX__/",
+            "allUsers": true
+        }
+    }
+}

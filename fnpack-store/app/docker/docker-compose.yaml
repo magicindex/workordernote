@@ -1,0 +1,45 @@
+services:
+  workordernote:
+    image: ghcr.io/magicindex/workordernote:__VERSION__
+    container_name: __CONTAINER__
+    restart: unless-stopped
+    # 统一网关的 Socket 要落在应用安装目录（${TRIM_APPDEST}/app.sock），应用数据
+    # （SQLite、上传、日志）放 ${TRIM_PKGVAR}/data。两者在宿主上都属于应用包用户，
+    # 容器也以同一个 TRIM_UID/TRIM_GID 运行（不用 root），镜像里默认的 appuser
+    # 只是普通 Docker 部署时的身份。
+    #
+    # 挂整个 ${TRIM_PKGVAR}（而不是它的 data 子目录）：该目录由应用中心以包用户
+    # 创建，容器里的包用户才能创建 data/ 并写库；直接挂一个尚不存在的
+    # ${TRIM_PKGVAR}/data，Docker 会以 root 建目录，包用户反而写不进去。
+    user: "${TRIM_UID}:${TRIM_GID}"
+    ports:
+      # 容器内外用同一个端口：应用以 -port ${TRIM_SERVICE_PORT} 监听，前端据此
+      # 判断「当前是不是应用自己的直连端口」，映射成 8907:8906 会让判断错位。
+      - "${TRIM_SERVICE_PORT}:${TRIM_SERVICE_PORT}"
+    volumes:
+      - "${TRIM_PKGVAR}:/appdata"
+      - "${TRIM_APPDEST}:/app/target:rw"
+      # 前端按网关前缀构建，随 fpk 一起安装，不依赖镜像里的根路径版本。
+      - "${TRIM_APPDEST}/web:/web:ro"
+    environment:
+      - TZ=${TRIM_SYS_TIMEZONE}
+    command:
+      - "-data-dir"
+      - "/appdata/data"
+      - "-web-dir"
+      - "/web"
+      - "-port"
+      - "${TRIM_SERVICE_PORT}"
+      # 接入飞牛统一网关：校验 NAS 登录态、注入 X-Trim-* 身份头，应用据此把
+      # 「已关联的飞牛账号」直接认成登录态（见 server/middleware/middleware.go）。
+      - "-fnos-app"
+      - "-gateway-prefix"
+      - "__GATEWAY_PREFIX__"
+      - "-gateway-socket"
+      - "/app/target/__GATEWAY_SOCKET__"
+      - "-log-console"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:${TRIM_SERVICE_PORT}__GATEWAY_PREFIX__/api/version"]
+      interval: 30s
+      timeout: 3s
+      retries: 3

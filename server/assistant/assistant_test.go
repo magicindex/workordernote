@@ -370,21 +370,65 @@ func TestChatEmptyChoicesIsExplained(t *testing.T) {
 	}
 }
 
-// TestChatReasoningOnlyIsExplained 本地「思考模型」（qwen3 等）只吐出思维链、
-// content 是空的时候，要说清是这个原因、以及该换成哪类模型——这是本机 Ollama
-// 接入最容易踩的一个坑。
+// TestChatReasoningOnlyIsExplained 非 Ollama 的服务商只吐出思维链、content 是空
+// 的时候，要说清是这个原因、以及该换成哪类模型——这是思考模型最容易踩的坑。
+// （Ollama 会先自动关闭思考重试，见下一个用例。）
 func TestChatReasoningOnlyIsExplained(t *testing.T) {
+	requests := 0
 	upstream := newStubUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		requests++
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"","reasoning":"用户问的是……"}}]}`))
 	})
 	db := newTestDB(t)
-	saveComplete(t, db, upstream.URL, settingsInput{Provider: "ollama", APIKey: "sk-x"})
+	saveComplete(t, db, upstream.URL, settingsInput{})
 	_, err := newClient(loadSettings(db)).Chat(context.Background(), []Message{{Role: "user", Content: "hi"}})
 	if err == nil {
 		t.Fatal("只有思维链时应当报错")
 	}
 	if !strings.Contains(err.Error(), "只输出了思考过程") {
 		t.Fatalf("要说清是「只出了思维链」，实际 %q", err.Error())
+	}
+	if requests != 1 {
+		t.Fatalf("非 Ollama 服务商不应带 reasoning_effort 重试，实际请求 %d 次", requests)
+	}
+}
+
+// TestChatReasoningOnlyRetriesWithoutThinking 本机 Ollama 的思考模型（qwen3.5:4b
+// 实测）会把输出预算全花在思维链上、content 留空。服务端应自动用
+// reasoning_effort:"none" 再问一次，而不是让用户对着「只输出了思考过程」重试。
+func TestChatReasoningOnlyRetriesWithoutThinking(t *testing.T) {
+	var bodies []map[string]interface{}
+	upstream := newStubUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]interface{}
+		_ = json.Unmarshal(raw, &body)
+		bodies = append(bodies, body)
+		if len(bodies) == 1 {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"","reasoning":"先想想……"}}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"model":"qwen3.5:4b","choices":[{"message":{"content":"今年的年报：完成 12 项。"}}],"usage":{"prompt_tokens":30,"completion_tokens":12}}`))
+	})
+	db := newTestDB(t)
+	saveComplete(t, db, upstream.URL, settingsInput{Provider: "ollama", APIKey: "sk-x"})
+	result, err := newClient(loadSettings(db)).Chat(context.Background(), []Message{{Role: "user", Content: "写今年的年报"}})
+	if err != nil {
+		t.Fatalf("关掉思考重试后应当拿到正文：%v", err)
+	}
+	if result.Reply != "今年的年报：完成 12 项。" {
+		t.Fatalf("回复不对：%q", result.Reply)
+	}
+	if len(bodies) != 2 {
+		t.Fatalf("应当先正常请求、再关闭思考重试，实际请求 %d 次", len(bodies))
+	}
+	if _, ok := bodies[0]["reasoning_effort"]; ok {
+		t.Errorf("第一次请求不该带 reasoning_effort：%v", bodies[0])
+	}
+	if got := bodies[1]["reasoning_effort"]; got != "none" {
+		t.Errorf("重试请求应当带 reasoning_effort=none，实际 %v", got)
+	}
+	if bodies[1]["keep_alive"] != ollamaKeepAlive {
+		t.Errorf("Ollama 重试也要带 keep_alive，实际 %v", bodies[1]["keep_alive"])
 	}
 }
 
@@ -517,6 +561,38 @@ func TestChatHandlerPrependsServerSideSystemPrompt(t *testing.T) {
 	}
 	if len(gotMessages) != 2 || gotMessages[0].Role != "system" || gotMessages[0].Content != "你是小秘" {
 		t.Errorf("应当由服务端在最前面插入系统提示词，实际上游收到 %+v", gotMessages)
+	}
+}
+
+// TestChatHandlerRetriesThinkingOnlyOllama 把「思考模型只出思维链」的自动重答
+// 接到对话接口上验一遍：第一次空正文、第二次关思考给正文，用户应直接拿到回答，
+// 而不是「只输出了思考过程」的 502。
+func TestChatHandlerRetriesThinkingOnlyOllama(t *testing.T) {
+	calls := 0
+	upstream := newStubUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"","reasoning":"先想想……"}}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"年报我整理好了，请看下面。"}}]}`))
+	})
+	db := newTestDB(t)
+	saveComplete(t, db, upstream.URL, settingsInput{Provider: "ollama"})
+
+	status, parsed := postJSON(t, handleChat(db), `{"messages":[{"role":"user","content":"写今年的年报"}]}`)
+	if status != http.StatusOK {
+		t.Fatalf("期望 200，实际 %d（%v）", status, parsed)
+	}
+	data, ok := parsed["data"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("响应缺少 data：%v", parsed)
+	}
+	if data["reply"] != "年报我整理好了，请看下面。" {
+		t.Errorf("reply 不对：%v", data["reply"])
+	}
+	if calls != 2 {
+		t.Errorf("应当自动重答一次，实际请求 %d 次", calls)
 	}
 }
 

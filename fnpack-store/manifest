@@ -1,0 +1,24 @@
+appname                    = __APPNAME__
+version                    = __VERSION__
+display_name               = 工作序记
+desc                       = """
+任务、记事与日历一体的提醒应用：清单管理、定时提醒、记事归档、月历总览，支持站内消息、电子邮件、飞书机器人和 QQ 机器人通知。
+
+应用中心版接入飞牛统一网关：关联飞牛账号后，从飞牛桌面 / 应用中心打开即可直接用飞牛账号登录，不再重复输入应用账号密码。本应用基于开源项目 TechFunWay/reminders（MIT 许可）衍生开发，原项目著作权与出处均予保留。
+"""
+source                     = thirdparty
+platform                   = x86
+maintainer                 = 工作序记（WorkOrderNote）
+maintainer_url             = https://github.com/magicindex/workordernote
+distributor                = 工作序记（WorkOrderNote）
+distributor_url            = https://github.com/magicindex/workordernote
+os_min_version             = 1.1.3100
+ctl_stop                   = true
+desktop_uidir              = ui
+desktop_applaunchname      = __APPNAME__.m
+service_port               = 8907
+checkport                  = false
+disable_authorization_path = true
+changelog                  = """
+__CHANGELOG__
+"""

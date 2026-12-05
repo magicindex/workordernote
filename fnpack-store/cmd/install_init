@@ -1,0 +1,6 @@
+#!/bin/bash
+
+### 工作序记（应用中心 Docker 版）生命周期脚本：install_init。
+### 容器由应用中心按 config/resource 的 docker-project 管理，这里无需额外操作。
+
+exit 0
