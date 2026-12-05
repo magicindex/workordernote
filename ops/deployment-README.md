@@ -1,4 +1,4 @@
-# 工作序记 (WorkOrderNote) 0.49.0
+# 工作序记 (WorkOrderNote) 0.51.0
 
 任务、记事与日历一体的提醒应用。飞牛 NAS 上以 Docker 部署。
 
@@ -7,9 +7,12 @@
 
 ## 访问
 
-- <http://192.168.3.201:8906/>
-- 容器 `workordernote`，镜像 `workordernote:0.49.0`（本次本地构建，Gitea/GHCR 尚未推送）
-- 对比实例：<http://192.168.3.201:8907/> 官方原版 v0.3.0；<http://192.168.3.201:8908/> 沙盒
+- 201（本机）应用中心版：<http://192.168.3.201:8907/>，容器 `workordernote-store`，镜像
+  `ghcr.io/magicindex/workordernote:0.51.0`，数据 `/vol1/1000/Docker/workordernote/data`
+- 200（远端）应用中心版：<http://192.168.3.200:8907/>，同上镜像与数据路径
+- 旧的 8906 生产容器（`/vol1/1000/Docker/workordernote/docker-compose.yml`）当前未运行；
+  实际在用的是应用中心商店版容器，两者共用同一份数据，**不要同时启动**。
+- 201 沙盒：<http://192.168.3.201:8908/>（`workordernote-sandbox`，当前 Created/停止）
 
 ## 仓库与镜像地址（2026-10-22 起）
 
@@ -235,6 +238,51 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
 - 应用内「侧栏 → 关于 → 版本信息」可查看迭代说明与原项目信息。
 
 ## 变更记录
+
+### 2026-12-06：0.51.0 应用中心版飞牛账号关联 + AI 小秘思考模型自动重答（201 / 200 商店版）
+
+> **0.51.0**：源码提交 `7aa86cc`；镜像 `ghcr.io/magicindex/workordernote:0.51.0` /
+> `192.168.3.200:3000/cyberzero/workordernote:0.51.0`，registry manifest
+> `sha256:1d317041ba27bf42864a12bb56d1c16e1caec224244032a98a9b5ec408a69a10`。201 / 200 商店版
+> `/api/version` = `0.51.0 / 7aa86cc`。用户指令：「更新到 192.168.3.200 201」。
+
+- **本版内容**：
+  - 应用中心（商店）版改走飞牛统一网关：登录页「使用飞牛 NAS 登录」→ 未关联时用已有应用
+    账号登录并绑定（或首次创建）→ 之后从飞牛桌面 / 应用中心打开免密进入；商店签名包
+    `release/0.51.0/com.cyberzero.workordernote_0.51.0_amd64.fpk`（1,048,173 B，
+    sha256 `2f21952b43a70090410f1e3a152669aebc6a39d5b82f71656946930d63352e86`，未上传开发者中心）。
+  - AI 小秘：本地 Ollama 思考模型（qwen3.5:4b 等）只输出思维链、正文为空时，自动用
+    `reasoning_effort:"none"` 重发一次并返回正文；非 Ollama 服务商行为不变。
+  - 网关 Socket `chmod 0666`；Service Worker 作用域收窄到应用前缀。
+- **构建方式**：本次没有走完整 `Dockerfile.custom`（本机 `golang:1.26-alpine` 拉取长时间无进展），
+  改为在 `alpine:3.21` 里用本机 Go 1.26.5 交叉构建 musl 二进制（`CGO_ENABLED=1`，链接
+  `/lib/ld-musl-x86_64.so.1`），再以 `ghcr.io/magicindex/workordernote:0.50.1` 为基座叠加
+  `/app/reminder` + `/app/static/dist` 构建；镜像内文件权限归一为 `a+rX`。基础镜像 0.50.1、
+  新二进制与前端与源码提交 `7aa86cc` 对应，其他层未变。
+- **注意：本次更新的是应用中心商店版容器（8907），不是旧的 8906 生产容器**。两台的旧
+  `workordernote` 生产容器当时都不存在（只有 `workordernote-store` 在跑）；8906 的 compose
+  文件仍是 0.50.1，未启动，避免与商店版共用 SQLite。
+- **201（本机）**：`docker stop workordernote-store` → 备份
+  `/vol1/1000/Docker/workordernote/data.bak-pre0510-20261205-193045.tgz`（26M）→ 编辑
+  `/vol1/@appcenter/com.cyberzero.workordernote/docker/docker-compose.yaml`（镜像 0.51.0，
+  补回 `/vol1/1000/Docker/workordernote/data:/app/data`，旧 compose 里没有这条手工挂载；
+  备份 `.bak-pre0510`）→ `docker compose -p workordernote up -d --force-recreate`。
+  `/api/version` = `0.51.0 / 7aa86cc`，首页 200、`/api/health` ok，JSON 库
+  `integrity_check=ok`（users=1 / reminders=196）。
+- **200（远端）**：同样的 stop → 备份
+  `/vol1/1000/Docker/workordernote/data.bak-pre0510-20261205-193113.tgz`（8.3M）→ 改 compose
+  （`.bak-pre0510`）→ `docker compose -p workordernote pull && up -d --force-recreate`。
+  `/api/version` = `0.51.0 / 7aa86cc`，首页 200、`/api/health` ok，`integrity_check=ok`
+  （users=2 / reminders=196）。
+- **AI 修复实测（201 线上真实数据）**：调 `/api/assistant/chat` 发「写今年的年报」，服务端耗时
+  **141.6s** 返回完整年报（第一次思考约 1m56s 后正文为空，自动关思考重答后 775 tokens 正文，
+  `thinking` 为空）；不再报「只输出了思考过程」。
+- **回滚**：把两台的 `docker-compose.yaml` 恢复为 `.bak-pre0510` **并保留 data 挂载**、
+  镜像改回 `ghcr.io/magicindex/workordernote:0.50.1`，`docker compose -p workordernote up -d
+  --force-recreate`；0.50.1 镜像仍在本机与 200 本地。数据备份见上。
+- **遗留**：应用中心里的已安装清单仍是 0.50.1（手工换镜像，不是重新装包）；下次从商店升级
+  会覆盖 compose 文件与数据目录约定，届时按 `fnpack-store/README.md` 的「从 0.50.1 商店包升级」
+  迁移数据；0.51.0 商店包还没上传开发者中心。
 
 ### 2026-12-03：0.50.1 应用中心签名包（未上传开发者中心）
 
