@@ -296,6 +296,19 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   （王耀辉可登录、setup_required=false）。**待用户从飞牛桌面/应用中心打开确认网关入口与
   绑定流程**；若网关未注册则回滚（`ui/config.bak-pre-gw`、`docker-compose.yaml.bak-pre-gw`）
   或改用 0.51.0 fpk 正式升级。200 仍保持直连端口版 0.51.0，未切。
+- **2026-12-06 09:4x：手工切网关失败 → 用 0.51.0 签名包正式重装（201）**：用户实测网关弹窗
+  `http://192.168.3.201:5666/app/com-cyberzero-workordernote-mai…` 返回 **Not Found**——只改
+  已安装的 `ui/config`/compose、再用 `appcenter-cli start` 不会刷新应用中心的网关登记，前缀没注册。
+  处理：`appcenter-cli stop` → **uninstall**（旧数据在 `/vol1/1000/Docker/workordernote/data`，未动）→
+  `appcenter-cli install-fpk release/0.51.0/…fpk` **全新安装**（应用中心日志：
+  `manual package installation authorized … signatureStatus=verified version=0.51.0`，install success）→
+  把原数据复制到 `${TRIM_PKGVAR}/data`（`/vol1/@appdata/com.cyberzero.workordernote/data`）并
+  `chown 817:810` → `appcenter-cli start`。结果：应用中心列表 **0.51.0 running**，容器用包内
+  compose（`${TRIM_PKGVAR}:/appdata`、`${TRIM_APPDEST}/web:/web`、`user: ${TRIM_UID}:${TRIM_GID}`、
+  gateway Socket 包用户所有 0666）；`integrity_check=ok`（users=1 / reminders=196），王耀辉可登录，
+  `/api/version` = `0.51.0 / 7aa86cc`。原 `/vol1/1000/Docker/workordernote/data` 保留为静态备份，
+  新数据在 `${TRIM_PKGVAR}/data`。**待用户再次从飞牛桌面/直连登录页点飞牛登录确认网关前缀已注册**。
+  200 仍保持直连端口版 0.51.0，未切。
 
 ### 2026-12-03：0.50.1 应用中心签名包（未上传开发者中心）
 
