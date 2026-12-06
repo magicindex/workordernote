@@ -309,6 +309,18 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   `/api/version` = `0.51.0 / 7aa86cc`。原 `/vol1/1000/Docker/workordernote/data` 保留为静态备份，
   新数据在 `${TRIM_PKGVAR}/data`。**待用户再次从飞牛桌面/直连登录页点飞牛登录确认网关前缀已注册**。
   200 仍保持直连端口版 0.51.0，未切。
+- **2026-12-06 10:0x：0.51.1 个人设置页「飞牛账号」卡片（201 热更）**：用户「绑定后可以登陆，
+  在用户信息页面增加绑定说明」。新增 `GET /api/auth/fnos/binding`（只读自己的
+  `{linked, fnos_username}`）与 ProfileView 卡片（已关联显示飞牛账号用户名+免密说明；未关联
+  说明登录页绑定流程）。镜像 `ghcr.io/magicindex/workordernote:0.51.1`（registry manifest
+  `sha256:5f3372f2…`）已推 GHCR/Gitea；0.51.1 签名商店包
+  `release/0.51.1/com.cyberzero.workordernote_0.51.1_amd64.fpk`（1,048,843 B，
+  sha256 `04f64c43…`）。201 是应用中心 0.51.0 安装，热更：备份 `web.bak-pre0511` /
+  `docker-compose.yaml.bak-pre0511` → 换 0.51.1 前缀前端 → compose 镜像 0.51.1 →
+  `docker compose -p workordernote up -d --force-recreate`。实测 `/api/version` =
+  `0.51.1 / c51ae06`；`/api/auth/fnos/binding` = `{linked:true, fnos_username:"王耀辉"}`；
+  浏览器打开 `/admin/profile` 卡片显示「已关联 / 飞牛账号：王耀辉」。应用中心清单仍 0.51.0
+  （热更），0.51.1 包待正式升级；200 未动。
 
 ### 2026-12-03：0.50.1 应用中心签名包（未上传开发者中心）
 
