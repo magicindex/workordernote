@@ -283,6 +283,19 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
 - **遗留**：应用中心里的已安装清单仍是 0.50.1（手工换镜像，不是重新装包）；下次从商店升级
   会覆盖 compose 文件与数据目录约定，届时按 `fnpack-store/README.md` 的「从 0.50.1 商店包升级」
   迁移数据；0.51.0 商店包还没上传开发者中心。
+- **2026-12-06 09:3x：201 先试运行网关版（账户关联）**：用户「先替换 192.168.3.201 这台看看效果」。
+  停容器 → 新备份 `data.bak-pre-gw-20261206-013134.tgz`（25.3M）→ 从 0.51.0 商店 fpk 取
+  `app/web`（前缀版前端）放到 `/vol1/@appcenter/com.cyberzero.workordernote/web` → 备份并改写
+  `ui/config` 为 `gatewayPrefix=/app/com-cyberzero-workordernote-main` +
+  `gatewaySocket=app.sock` → 改写 compose 为 `-fnos-app -gateway-prefix ... -gateway-socket
+  /app/target/app.sock -web-dir /web -port 8907`，数据仍挂 `/vol1/1000/Docker/workordernote/data:/app/data`，
+  用户 `0:0` → `docker compose -p workordernote up -d --force-recreate` → 通过
+  `appcenter-cli start com.cyberzero.workordernote`（root 容器 chroot 调 RPC）让应用中心把应用
+  标记为 running、刷新网关登记。验证：`fnos_app=true`、Socket `${TRIM_APPDEST}/app.sock` 0666、
+  直连 8907 的 `/` 307 到前缀、前缀登录页出现「使用飞牛 NAS 登录」；账号/数据正常
+  （王耀辉可登录、setup_required=false）。**待用户从飞牛桌面/应用中心打开确认网关入口与
+  绑定流程**；若网关未注册则回滚（`ui/config.bak-pre-gw`、`docker-compose.yaml.bak-pre-gw`）
+  或改用 0.51.0 fpk 正式升级。200 仍保持直连端口版 0.51.0，未切。
 
 ### 2026-12-03：0.50.1 应用中心签名包（未上传开发者中心）
 
