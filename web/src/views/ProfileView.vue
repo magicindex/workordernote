@@ -24,6 +24,41 @@
       </div>
     </div>
 
+    <!-- 飞牛账号关联：只读展示当前应用账号绑定的是哪个飞牛账号；仅飞牛部署显示。 -->
+    <section v-if="authStore.fnosApp" class="surface rounded-2xl p-4 sm:p-7" data-fnos-binding>
+      <div class="flex items-center gap-2.5 sm:gap-3 mb-3 sm:mb-5">
+        <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0">
+          <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="5.2" y="3.4" width="13.6" height="17.2" rx="3" stroke-width="1.8"/><path d="M9.4 3.4v17.2" stroke-width="1.8"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="m11.6 12.1 1.8 1.8 3.2-3.6"/></svg>
+        </div>
+        <div class="min-w-0">
+          <h2 class="text-base sm:text-lg font-bold text-foreground">飞牛账号</h2>
+          <p class="mt-0.5 text-[13px] sm:text-sm text-muted-foreground">关联飞牛账号后，从飞牛桌面或应用中心打开本应用可直接登录，无需再输入应用账号密码。</p>
+        </div>
+      </div>
+
+      <div v-if="fnosBindingLoading" class="text-sm text-muted-foreground">正在读取关联状态…</div>
+      <div v-else-if="fnosBindingError" class="flex items-center gap-2 text-[13px] sm:text-sm text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border border-rose-100 dark:border-rose-500/20 rounded-xl px-3 py-2 sm:px-4 sm:py-3">
+        {{ fnosBindingError }}
+      </div>
+      <div v-else-if="fnosBinding?.linked" class="space-y-2" data-fnos-binding-status="linked">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-300">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+            已关联
+          </span>
+          <span class="text-[13px] sm:text-sm text-foreground">飞牛账号：<span class="font-semibold">{{ fnosBinding.fnos_username || '已关联' }}</span></span>
+        </div>
+        <p class="text-[13px] sm:text-sm text-muted-foreground">从飞牛桌面或应用中心打开本应用时，会直接用这个飞牛账号登录；在其它入口打开时，仍可用应用账号密码登录。</p>
+      </div>
+      <div v-else class="space-y-2" data-fnos-binding-status="unlinked">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-600 dark:text-amber-300">未关联</span>
+          <span class="text-[13px] sm:text-sm text-foreground">当前应用账号还没有关联飞牛账号。</span>
+        </div>
+        <p class="text-[13px] sm:text-sm text-muted-foreground">退出登录后，在登录页点「使用飞牛 NAS 登录」，用当前应用账号登录并绑定；绑定后从飞牛桌面 / 应用中心打开本应用即可直接登录。</p>
+      </div>
+    </section>
+
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
       <!-- Change password -->
       <section class="surface rounded-2xl p-4 sm:p-7">
@@ -149,7 +184,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import { changePassword, regenerateAPIKey } from '../api/auth'
+import { changePassword, getFnOSBinding, regenerateAPIKey } from '../api/auth'
 import { getChannelStatuses, type ChannelStatus } from '../api/reminder'
 import { getPublicConfigs } from '../api/config'
 import { passwordValidationError } from '../utils/password'
@@ -192,6 +227,12 @@ const recoveryEnabled = ref(true)
 const recoveryTTL = ref(10)
 const recoveryLoading = ref(true)
 const recoveryError = ref('')
+
+// 飞牛账号关联状态（个人设置页卡片）。只在飞牛部署下调接口；失败只影响这张卡，
+// 不影响页面其它功能。
+const fnosBinding = ref<{ linked: boolean; fnos_username: string } | null>(null)
+const fnosBindingLoading = ref(false)
+const fnosBindingError = ref('')
 const activeEmails = computed(() => (emailStatus.value?.bindings || []).filter((mail) => mail.status === 'active'))
 
 const apiKey = ref('')
@@ -199,7 +240,27 @@ const apiKeyLoading = ref(false)
 const apiKeyMsg = ref('')
 const apiKeySuccess = ref(false)
 
-onMounted(loadRecoveryStatus)
+onMounted(() => {
+  void loadRecoveryStatus()
+  if (authStore.fnosApp) void loadFnOSBinding()
+})
+
+async function loadFnOSBinding() {
+  fnosBindingLoading.value = true
+  fnosBindingError.value = ''
+  try {
+    const res = await getFnOSBinding()
+    if (res.data?.code === 0) {
+      fnosBinding.value = res.data.data || { linked: false, fnos_username: '' }
+    } else {
+      fnosBindingError.value = res.data?.message || '读取飞牛账号关联状态失败'
+    }
+  } catch {
+    fnosBindingError.value = '读取飞牛账号关联状态失败，请刷新重试'
+  } finally {
+    fnosBindingLoading.value = false
+  }
+}
 
 async function loadRecoveryStatus() {
   recoveryLoading.value = true

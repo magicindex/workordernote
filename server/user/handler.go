@@ -253,6 +253,24 @@ func setLoginAuditContext(c *gin.Context, result map[string]interface{}) {
 	}
 }
 
+// handleFnOSBinding 返回当前登录应用账号关联的飞牛 NAS 账号，给「个人设置 → 飞牛
+// 账号」卡片展示。只读、只查自己：网关域上当前用户由网关注入身份解析，直连端口上
+// 由 JWT 解析，两种来源都只可能拿到自己的绑定。
+func handleFnOSBinding(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID := c.GetUint("userID")
+		var user database.User
+		if err := db.Select("id", "fn_os_user_id", "fn_os_username").First(&user, userID).Error; err != nil {
+			response.ErrorInternal(c, "读取飞牛账号关联状态失败")
+			return
+		}
+		response.Success(c, gin.H{
+			"linked":        user.FnOSUserID != nil,
+			"fnos_username": user.FnOSUsername,
+		})
+	}
+}
+
 func handleFnOSIdentity() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		identity, ok := fnOSIdentity(c)
@@ -702,6 +720,8 @@ func RegisterRoutes(publicGroup *gin.RouterGroup, optionalAuthGroup *gin.RouterG
 		})
 		publicGroup.POST("/auth/fnos/login", handleFnOSLogin(db))
 		publicGroup.POST("/auth/fnos/bind", handleFnOSBind(db))
+		// 个人设置页的「飞牛账号」卡片：只读当前应用账号自己的绑定状态。
+		authGroup.GET("/auth/fnos/binding", handleFnOSBinding(db))
 		// 跳板页登记自己的网关入口：/api/version 随后把它发给 SPA，手机端首次
 		// 打开（referrer 为空）也能拿到正确入口，不必猜主机名 + 服务端口。
 		publicGroup.POST("/auth/fnos/entry", func(c *gin.Context) {

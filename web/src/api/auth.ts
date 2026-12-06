@@ -68,3 +68,8 @@ export function changePassword(oldPassword: string, newPassword: string) {
 export function regenerateAPIKey() {
   return request.post('/api/auth/apikey')
 }
+
+// 个人设置页的「飞牛账号」卡片：只读当前应用账号自己的绑定状态。
+export function getFnOSBinding() {
+  return request.get('/api/auth/fnos/binding')
+}
