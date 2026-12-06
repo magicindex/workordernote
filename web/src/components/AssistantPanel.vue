@@ -12,7 +12,7 @@
 
         <aside class="assistant-drawer relative flex h-full w-full flex-col bg-surface text-foreground shadow-2xl sm:w-[420px]">
           <!-- 头部：小秘身份 + 模型接入状态 + 清空 / 关闭 -->
-          <header class="flex items-center gap-3 border-b border-border px-4 py-3">
+          <header class="flex items-center gap-3 border-b border-border p-4">
             <span class="assistant-avatar">{{ assistant.avatarText }}</span>
             <div class="min-w-0 flex-1">
               <!-- 接上模型叫「AI 小秘」是绿的，没配置是红的（用户 2026-10-17）；
@@ -290,7 +290,7 @@
           </div>
 
           <!-- 管理面板：范围/关键词/存为常用，只在点「管理」时展开 -->
-          <section v-if="quickEditing" class="border-t border-border px-3 pt-3" data-assistant-scope>
+          <section v-if="quickEditing" class="border-t border-border p-4" data-assistant-scope>
             <p class="text-[11px] leading-4 text-muted-foreground">
               先选时间范围、填关键词，再问我；存成常用后就在上面那排。点提示词上的 ✕ 可删掉不用的。
             </p>
@@ -344,7 +344,7 @@
           </section>
 
           <!-- 输入区 -->
-          <footer class="relative border-t border-border px-3 py-3">
+          <footer class="relative border-t border-border p-4">
             <!-- 打 @ 弹出来的清单选择器：选一个就把「@清单名」补进输入框，
                  服务端认这句话里的 @名称，数据就只看那一栏。 -->
             <div
