@@ -213,9 +213,15 @@ func handleListLists(db *gorm.DB) gin.HandlerFunc {
 		if ceremonyFeatureEnabled(db, userID) {
 			ensureFixedBucket(listTemplateCeremony, ceremonyBucketListName, ceremonyBucketIcon, ensureCeremonyBucket)
 		}
+		// 「信用卡账单」和记事本/仪式感一样是固定栏目：偏好开着却没有这一行时补建，
+		// 否则新装实例（或数据被清过的账号）侧栏里没有信用卡入口，用户会以为功能没了。
+		// 之前只在打开卡片页/新建卡片时才 ensure，新装用户不点进去就永远看不到。
+		cardOn := creditCardFeatureEnabled(db, userID)
+		if cardOn {
+			ensureFixedBucket(listTemplateCard, cardBucketListName, cardBucketListIcon, ensureCardBucket)
+		}
 		// 关掉的内置栏目不应再出现在清单列表里（用户 2026-10-26：后台开关没有效果）。
 		// 只影响返回结果，清单行与条目一条不删；重新打开立即恢复。
-		cardOn := creditCardFeatureEnabled(db, userID)
 		ceremonyOn := ceremonyFeatureEnabled(db, userID)
 		kept := lists[:0]
 		for _, l := range lists {

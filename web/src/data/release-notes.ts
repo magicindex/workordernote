@@ -32,6 +32,15 @@ export const UPSTREAM = {
 
 const versionHistory: ReleaseNote[] = [
   {
+    version: '0.51.4',
+    date: '2026-12-07',
+    title: '新装实例自动补建信用卡栏目',
+    items: [
+      '**信用卡栏目**：只要 `credit_card_enabled` 开启（默认开），读取清单时会自动补建「信用卡账单」固定栏目；新装实例或数据为空的账号，侧栏不再缺这个入口。',
+      '关掉偏好时仍然隐藏、不删任何卡片/账单数据；重新打开即恢复。',
+    ],
+  },
+  {
     version: '0.51.3',
     date: '2026-12-07',
     title: '修复栏目功能开关关闭后打不开',
