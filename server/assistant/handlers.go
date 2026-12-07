@@ -442,6 +442,9 @@ type settingsView struct {
 	TimeoutSeconds   int              `json:"timeout_seconds"`
 	ThinkingMode     string           `json:"thinking_mode"`
 	ThinkingOptions  []string         `json:"thinking_options"`
+	ThinkingEnabled  bool             `json:"thinking_enabled"`
+	ThinkingEffort   string           `json:"thinking_effort"`
+	ThinkingEfforts  []string         `json:"thinking_effort_options"`
 	EffectiveBaseURL string           `json:"effective_base_url"`
 	Ready            bool             `json:"ready"`
 	Active           bool             `json:"active"`
@@ -460,6 +463,9 @@ func buildSettingsView(s Settings) settingsView {
 		TimeoutSeconds:   s.TimeoutSeconds,
 		ThinkingMode:     s.ThinkingMode,
 		ThinkingOptions:  thinkingModeOptions,
+		ThinkingEnabled:  s.ThinkingEnabled,
+		ThinkingEffort:   s.ThinkingEffort,
+		ThinkingEfforts:  thinkingEffortOptions,
 		EffectiveBaseURL: s.effectiveBaseURL(),
 		Ready:            s.ready(),
 		Active:           s.active(),
