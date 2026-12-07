@@ -363,6 +363,16 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
   `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
   应用中心桌面打开并绑定飞牛账号。
+- **0.51.4 发版（2026-12-07 14:5x）**：修「新装实例侧栏没有信用卡」。源码提交 `e1c797f`，tag
+  `v0.51.4`；镜像 `ghcr.io/magicindex/workordernote:0.51.4`（manifest
+  `sha256:0e9cf4327f37bb282b736985cd6c46257c5e885d39b9b9eb3881d3e73b4a2471`）。原因：
+  `GET /api/reminder/lists` 只对记事本/仪式感补建固定栏目，漏了信用卡；新装实例
+  `credit_card_enabled=true` 但没有清单行，侧栏就不显示信用卡入口。修法：清单读取时
+  `ensureCardBucket` 补建（关掉偏好仍隐藏、不删数据），回归测试
+  `TestListListsSeedsCreditCardBucket`。Gitea Release **v0.51.4（id 298）**：
+  <http://192.168.3.200:3000/cyberzero/WorkOrderNote/releases/tag/v0.51.4>；商店包直链
+  <http://192.168.3.200:3000/cyberzero/WorkOrderNote/releases/download/v0.51.4/com.cyberzero.workordernote_0.51.4_amd64.fpk>
+  （1,050,767 B，sha256 `68170cc2abf410bef0439131f95608a7f1d7a420e9cd564abc91a9f1dd208eb2`）。
 - **0.51.3 发版（2026-12-07 13:2x）**：功能开关热修正式打包。源码提交 `bf9a065`，tag
   `v0.51.3`；镜像 `ghcr.io/magicindex/workordernote:0.51.3`（manifest
   `sha256:aad2c4958dd239b73d4ca74dc2a89f6dbd8b8e90f27e762ab54c828810e8de9f`，已推 GHCR/Gitea）。
