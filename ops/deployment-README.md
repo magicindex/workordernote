@@ -363,6 +363,17 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
   `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
   应用中心桌面打开并绑定飞牛账号。
+- **0.52.1 思考控制合并并部署（2026-12-07 16:4x）**：用户同意「面板合并成 关/简洁/详细 一行、
+  后台保留开启思考+思考度」。源码 `33908d0`，tag `v0.52.1`；镜像
+  `ghcr.io/magicindex/workordernote:0.52.1`（manifest
+  `sha256:5d625d04c9c9d1b2ee2a1650d550f1171f6b5eb6f8cbcd917b44d05aa206835d`）；Gitea Release
+  **v0.52.1（id 300）**：<http://192.168.3.200:3000/cyberzero/WorkOrderNote/releases/tag/v0.52.1>；
+  商店包直链
+  <http://192.168.3.200:3000/cyberzero/WorkOrderNote/releases/download/v0.52.1/com.cyberzero.workordernote_0.52.1_amd64.fpk>
+  （1,051,285 B，sha256 `36381ad27335f86f8b9d3459dcd430b90addb88404670c47e5273b6dfb263190`）。
+  201/200 均已升级到 0.52.1（201 备份 `data.bak-pre0521-20261207-164639.tgz` 27.2M；200
+  `data.bak-pre0521-20261207-164748.tgz` 8.8M）；为了避开 200 拉 GHCR 卡住，先把 0.52.1
+  镜像 `docker save` → scp → 200 `docker load` 再装。两台绑定/数据/AI 设置都保留。
 - **0.52.0 部署到 201/200（2026-12-07 15:3x–15:4x）**：用户要求「生成最新版本，同时更新 200 201」。
   · 201：应用中心 uninstall → install-fpk 0.52.0 → 恢复 `${TRIM_PKGVAR}/data`
     （备份 `/vol1/1000/Docker/workordernote/data.bak-pre0520-20261207-073148.tgz`，27.2M）；
