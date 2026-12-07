@@ -363,6 +363,14 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
   `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
   应用中心桌面打开并绑定飞牛账号。
+- **0.51.3 发版（2026-12-07 13:2x）**：功能开关热修正式打包。源码提交 `bf9a065`，tag
+  `v0.51.3`；镜像 `ghcr.io/magicindex/workordernote:0.51.3`（manifest
+  `sha256:aad2c4958dd239b73d4ca74dc2a89f6dbd8b8e90f27e762ab54c828810e8de9f`，已推 GHCR/Gitea）。
+  Gitea Release **v0.51.3（id 297）**：<http://192.168.3.200:3000/cyberzero/WorkOrderNote/releases/tag/v0.51.3>，
+  7 个资产；商店包直链
+  <http://192.168.3.200:3000/cyberzero/WorkOrderNote/releases/download/v0.51.3/com.cyberzero.workordernote_0.51.3_amd64.fpk>
+  （1,049,792 B，sha256 `356a91676fa98a6f3211d509464df6e1f468ce7bc94093d9f32933412dcb0e97`）。
+  201/200 线上仍是 0.51.2 + 已热更 web（功能已修复）；安装 0.51.3 可把版本号对齐，非必须。
 - **补记（同日 13:2x）：功能开关热修**：用户报「关闭后打不开，信用卡页面不显示」——根因是
   `SettingsView` 的 `listRef` 只指向「常用」ConfigGroupList，栏目页功能开关/免打扰的
   markSaved 落错实例，`saving` 一直 true。已拆 `featureListRef`/`dndListRef` 按 key 回执，
