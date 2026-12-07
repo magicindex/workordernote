@@ -363,6 +363,18 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
   `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
   应用中心桌面打开并绑定飞牛账号。
+- **0.52.0 部署到 201/200（2026-12-07 15:3x–15:4x）**：用户要求「生成最新版本，同时更新 200 201」。
+  · 201：应用中心 uninstall → install-fpk 0.52.0 → 恢复 `${TRIM_PKGVAR}/data`
+    （备份 `/vol1/1000/Docker/workordernote/data.bak-pre0520-20261207-073148.tgz`，27.2M）；
+    `/api/version` = `0.52.0 / 81fcd4f`，应用中心 0.52.0 running，绑定与 AI 设置保留
+    （qwen3.5:4b，思考开启/中/详细）。
+  · 200：install-fpk 卡在 `docker compose create`（在拉 `ghcr.io/...:0.52.0`，GHCR 拉取挂住）。
+    处理：201 `docker save` 0.52.0 → scp → 200 `docker load`，重启 `trim_app_center` 后重新
+    install-fpk 成功；恢复 `${TRIM_PKGVAR}/data`
+    （备份 `/vol1/1000/Docker/workordernote/data.bak-pre0520-20261207-153259.tgz`，8.9M），
+    chown 946:941 + `chmod -R u+rwX,go-rwx`。`/api/version` = `0.52.0 / 81fcd4f`，应用中心
+    0.52.0 running，绑定保留（王耀辉），AI 设置保留（qwen3:8b-64k，思考开启/中/简洁）。
+  · 两台都已是 0.52.0；200/201 的数据与飞牛绑定都保留。
 - **0.52.0 发版（2026-12-07 15:2x）**：AI 思考度。源码提交 `81fcd4f`，tag `v0.52.0`；镜像
   `ghcr.io/magicindex/workordernote:0.52.0`（manifest
   `sha256:26a2755ef3d7ad3f01937a89b68db631b00eaf5d97b1a67955fb3f4994be94d8`）。模型设置新增
