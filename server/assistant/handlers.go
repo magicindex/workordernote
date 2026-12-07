@@ -46,6 +46,10 @@ func handleStatus(db *gorm.DB) gin.HandlerFunc {
 			"reason":         settings.blockedReason(true),
 			// 后台偏好里的默认档位：面板刚打开时按它初始化，用户临时换的只影响自己。
 			"thinking_mode": settings.ThinkingMode,
+			// 思考度：模型级总开关 + 默认强度；面板按它显示/禁用「思考度」。
+			"thinking_enabled":        settings.ThinkingEnabled,
+			"thinking_effort":         settings.ThinkingEffort,
+			"thinking_effort_options": thinkingEffortOptions,
 			// 面板要按这个值放宽自己的请求超时：本地小模型（Ollama）首答要等模型
 			// 加载，前端那 30 秒的默认超时会把还在跑的请求掐成「网络错误」。
 			"timeout_seconds": settings.TimeoutSeconds,
@@ -72,6 +76,9 @@ func handleChat(db *gorm.DB) gin.HandlerFunc {
 			Digest   *digestInput `json:"digest,omitempty"`
 			// Thinking 是面板上的临时选择（off/brief/full）；留空即用后台偏好。
 			Thinking string `json:"thinking,omitempty"`
+			// ThinkingEffort 是面板上的临时思考度（off/low/medium/high）；
+			// 留空时用这个人存过的偏好，再退回后台默认。
+			ThinkingEffort string `json:"thinking_effort,omitempty"`
 		}
 		if err := c.ShouldBindJSON(&body); err != nil {
 			response.ErrorBadRequest(c, "请求格式不对：需要 { messages: [{ role, content }] }")
@@ -91,6 +98,21 @@ func handleChat(db *gorm.DB) gin.HandlerFunc {
 		if strings.TrimSpace(body.Thinking) != "" {
 			thinkingMode = normalizeThinkingMode(body.Thinking)
 		}
+		// 思考度：面板临时值 → 个人保存值 → 后台默认；总开关关掉时强制为关。
+		thinkingEffort := strings.TrimSpace(strings.ToLower(body.ThinkingEffort))
+		if thinkingEffort == "" {
+			if v, err := sysconfig.GetConfig(db, keyUserThinkingEffort, userID); err == nil {
+				thinkingEffort = strings.TrimSpace(strings.ToLower(v))
+			}
+		}
+		if thinkingEffort == "" {
+			thinkingEffort = settings.ThinkingEffort
+		}
+		thinkingEffort = normalizeThinkingEffort(thinkingEffort)
+		if !settings.ThinkingEnabled {
+			thinkingEffort = ThinkingEffortOff
+		}
+		systemPrompt = withThinkingEffortPrompt(systemPrompt, thinkingEffort)
 
 		// 取数据不依赖模型：即使模型没接上，也要能据此出草稿。
 		digest, found, err := resolveDigest(db, c.GetUint("userID"), body.Digest, messages)
@@ -157,7 +179,9 @@ func handleChat(db *gorm.DB) gin.HandlerFunc {
 		// 没附数据、但这句话明显是在问自己的记录时（例如「上周做了什么」没被
 		// 时间词识别出来），也要防模型凭记忆编：先让它承认看不到，而不是猜。
 		wantsWorkData := !found && looksLikeWorkDataQuestion(lastUserText(messages))
-		result, grounding, err := runGroundedChat(ctx, newClient(settings), payload, digest, found, wantsWorkData)
+		api := newClient(settings)
+		api.thinkingEffort = thinkingEffort
+		result, grounding, err := runGroundedChat(ctx, api, payload, digest, found, wantsWorkData)
 		if err != nil {
 			// 日志里**不写密钥**：apiError 的文案里本来就没有密钥，上游原文可能
 			// 带请求 id，留着便于对账。
@@ -199,8 +223,21 @@ func handleChat(db *gorm.DB) gin.HandlerFunc {
 			"thinking":           thinking,
 			"thinking_truncated": thinkingTruncated,
 			"thinking_mode":      thinkingMode,
+			"thinking_effort":    thinkingEffort,
 		})
 	}
+}
+
+// withThinkingEffortPrompt 把思考度口径追加到系统提示词；没有提示词时也保留这句。
+func withThinkingEffortPrompt(prompt, effort string) string {
+	instruction := thinkingEffortInstruction(effort)
+	if instruction == "" {
+		return prompt
+	}
+	if strings.TrimSpace(prompt) == "" {
+		return instruction
+	}
+	return prompt + "\n\n" + instruction
 }
 
 // runGroundedChat 发一轮对话，并用「有没有真实数据」核对回答：

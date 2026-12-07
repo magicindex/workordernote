@@ -81,6 +81,9 @@ type client struct {
 	model          string
 	provider       string
 	timeoutSeconds int
+	// thinkingEffort 是本次对话的思考度（off/low/medium/high）；由 handler
+	// 按「面板临时值 → 个人偏好 → 后台默认」算好后放进 client。
+	thinkingEffort string
 	http           *http.Client
 }
 
@@ -95,6 +98,7 @@ func newClient(s Settings) *client {
 		model:          s.Model,
 		provider:       s.Provider,
 		timeoutSeconds: int(timeout / time.Second),
+		thinkingEffort: s.ThinkingEffort,
 		http:           &http.Client{Timeout: timeout, Transport: sharedTransport},
 	}
 }
@@ -114,10 +118,11 @@ type chatRequest struct {
 	Messages  []Message `json:"messages"`
 	Stream    bool      `json:"stream"`
 	KeepAlive string    `json:"keep_alive,omitempty"`
-	// ReasoningEffort 只在「思考模型只吐思维链、没有正文」时用于重试：
-	// 本机 Ollama 的 OpenAI 兼容接口认 "none"（关掉思考），别的服务商不保证
-	// 支持，所以只有 provider=ollama 的重试请求才带（omitempty 保证普通请求
-	// 不带这个字段，不打扰其它上游）。
+	// ReasoningEffort 是思考度映射到上游的强度：
+	//   - provider=ollama：off → "none"（实测关掉思考），low/medium/high 原样；
+	//   - 其它 OpenAI 兼容服务：off 不发（避免不认 "none" 的上游 400），
+	//     low/medium/high 原样发，由上游决定是否支持。
+	// 「思考模型只吐思维链、没有正文」的自动重试也会用 "none"。
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
@@ -154,6 +159,14 @@ func (c *client) Chat(ctx context.Context, messages []Message) (ChatResult, erro
 	payload := chatRequest{Model: c.model, Messages: messages, Stream: false}
 	if c.provider == "ollama" {
 		payload.KeepAlive = ollamaKeepAlive
+	}
+	switch c.thinkingEffort {
+	case ThinkingEffortOff:
+		if c.provider == "ollama" {
+			payload.ReasoningEffort = "none"
+		}
+	case ThinkingEffortLow, ThinkingEffortMedium, ThinkingEffortHigh:
+		payload.ReasoningEffort = c.thinkingEffort
 	}
 	var parsed chatResponse
 	if err := c.do(ctx, http.MethodPost, c.chatEndpoint(), payload, &parsed); err != nil {

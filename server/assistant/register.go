@@ -65,6 +65,26 @@ func init() {
 		Default: "60", Internal: true, Group: "assistant", Label: "请求超时（秒）",
 		Description: "等模型回答的最长时间，5–600 秒",
 	})
+	// 模型级思考总开关 + 默认思考度：与「显示思考过程」分开，前者真正控制
+	// 上游是否先想、想多深；用户面板里的选择是个人临时覆盖。
+	sysconfig.RegisterConfig(sysconfig.ConfigDef{
+		Key: keyThinkingEnabled, Scope: sysconfig.ScopeSystem, Type: sysconfig.TypeBool,
+		Default: "true", Internal: true, Group: "assistant", Label: "开启思考",
+		Description: "关闭后所有对话都不让模型先思考（思考度强制为关），面板里也不能再开",
+	})
+	sysconfig.RegisterConfig(sysconfig.ConfigDef{
+		Key: keyThinkingEffort, Scope: sysconfig.ScopeSystem, Type: sysconfig.TypeSelect,
+		Default: defaultThinkingEffort, Internal: true, Options: thinkingEffortOptions,
+		Group: "assistant", Label: "思考度",
+		Description: "默认思考强度：关 / 低 / 中 / 高；用户可在「呼叫小秘」面板里临时改",
+	})
+	// 个人思考度：面板里选过就存这里；留空跟随后台默认。
+	sysconfig.RegisterConfig(sysconfig.ConfigDef{
+		Key: keyUserThinkingEffort, Scope: sysconfig.ScopeUser, Type: sysconfig.TypeSelect,
+		Default: "", Options: thinkingEffortOptions,
+		Group: "assistant", Label: "我的思考度",
+		Description: "个人在对话面板里选的思考度；留空跟随后台默认（不影响其他人）",
+	})
 	// 思考过程显示口径：默认「简洁思考」。做成后台偏好是因为它关乎每个人的
 	// 阅读习惯与回答质量——有人只要结论，有人要把模型的推理看全。
 	sysconfig.RegisterConfig(sysconfig.ConfigDef{

@@ -421,8 +421,8 @@ func TestChatReasoningOnlyRetriesWithoutThinking(t *testing.T) {
 	if len(bodies) != 2 {
 		t.Fatalf("应当先正常请求、再关闭思考重试，实际请求 %d 次", len(bodies))
 	}
-	if _, ok := bodies[0]["reasoning_effort"]; ok {
-		t.Errorf("第一次请求不该带 reasoning_effort：%v", bodies[0])
+	if got := bodies[0]["reasoning_effort"]; got == "none" {
+		t.Errorf("第一次请求不该主动关闭思考：%v", bodies[0])
 	}
 	if got := bodies[1]["reasoning_effort"]; got != "none" {
 		t.Errorf("重试请求应当带 reasoning_effort=none，实际 %v", got)
@@ -951,4 +951,60 @@ func TestAssistantNameIsPerUser(t *testing.T) {
 func asString(v interface{}) string {
 	s, _ := v.(string)
 	return s
+}
+
+// TestChatSendsThinkingEffort 思考度要真正落到上游请求：
+// Ollama 的 off 映射 none、low/medium/high 原样；其它服务商 off 不发（避免 400）。
+func TestChatSendsThinkingEffort(t *testing.T) {
+	cases := []struct {
+		name     string
+		provider string
+		effort   string
+		want     string
+		present  bool
+	}{
+		{"ollama_off", "ollama", ThinkingEffortOff, "none", true},
+		{"ollama_high", "ollama", ThinkingEffortHigh, "high", true},
+		{"custom_off", "custom", ThinkingEffortOff, "", false},
+		{"custom_low", "custom", ThinkingEffortLow, "low", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var body map[string]interface{}
+			upstream := newStubUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				_ = json.Unmarshal(raw, &body)
+				_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"收到"}}]}`))
+			})
+			c := newClient(Settings{Provider: tc.provider, BaseURL: upstream.URL, Model: "m", ThinkingEffort: tc.effort})
+			if _, err := c.Chat(context.Background(), []Message{{Role: "user", Content: "你好"}}); err != nil {
+				t.Fatalf("对话失败：%v", err)
+			}
+			got, ok := body["reasoning_effort"]
+			if ok != tc.present {
+				t.Fatalf("reasoning_effort 出现与否不对：present=%v body=%v", ok, body)
+			}
+			if tc.present && got != tc.want {
+				t.Fatalf("reasoning_effort 不对：got=%v want=%v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestThinkingEffortNormalizeAndPrompt 档位归一化与提示词：中档不加提示，关/低/高加。
+func TestThinkingEffortNormalizeAndPrompt(t *testing.T) {
+	if got := normalizeThinkingEffort("HIGH"); got != ThinkingEffortHigh {
+		t.Fatalf("大写档位应当归一化，实际 %q", got)
+	}
+	if got := normalizeThinkingEffort("dirty"); got != defaultThinkingEffort {
+		t.Fatalf("脏值应当退回默认，实际 %q", got)
+	}
+	if thinkingEffortInstruction(ThinkingEffortMedium) != "" {
+		t.Fatal("中档不应额外加提示词")
+	}
+	for _, effort := range []string{ThinkingEffortOff, ThinkingEffortLow, ThinkingEffortHigh} {
+		if thinkingEffortInstruction(effort) == "" {
+			t.Fatalf("%s 档应当有提示词", effort)
+		}
+	}
 }

@@ -35,6 +35,12 @@ export interface AssistantStatus {
   timeout_seconds?: number
   /** 后台偏好里的「思考过程」默认档位（off/brief/full），面板据此初始化选择器。 */
   thinking_mode?: AssistantThinkingMode
+  /** 模型级思考总开关；关闭时思考度强制为关，面板只读。 */
+  thinking_enabled?: boolean
+  /** 后台默认思考度（off/low/medium/high），面板据此初始化。 */
+  thinking_effort?: AssistantThinkingEffort
+  /** 可选的思考度（off/low/medium/high），顺序即展示顺序。 */
+  thinking_effort_options?: string[]
 }
 
 /**
@@ -175,6 +181,8 @@ export interface AssistantReply {
   thinking_truncated: boolean
   /** 后端实际用的档位（请求里没带时就是后台偏好）。 */
   thinking_mode: AssistantThinkingMode
+  /** 后端实际用的思考度（请求里没带时就是个人偏好/后台默认）。 */
+  thinking_effort?: AssistantThinkingEffort
 }
 
 /**
@@ -191,12 +199,18 @@ export async function chatWithAssistant(
   digest?: AssistantDigestInput | null,
   timeoutMs = 180000,
   thinking?: AssistantThinkingMode,
+  thinkingEffort?: AssistantThinkingEffort,
 ): Promise<AssistantReply> {
   let res
   try {
     res = await request.post(
       '/api/assistant/chat',
-      { messages, ...(digest ? { digest } : {}), ...(thinking ? { thinking } : {}) },
+      {
+        messages,
+        ...(digest ? { digest } : {}),
+        ...(thinking ? { thinking } : {}),
+        ...(thinkingEffort ? { thinking_effort: thinkingEffort } : {}),
+      },
       { timeout: timeoutMs },
     )
   } catch (err: any) {
@@ -224,6 +238,7 @@ export async function chatWithAssistant(
     thinking: String(data.thinking || '').trim(),
     thinking_truncated: data.thinking_truncated === true,
     thinking_mode: normalizeThinkingMode(data.thinking_mode),
+    thinking_effort: data.thinking_effort ? normalizeThinkingEffort(data.thinking_effort) : undefined,
   }
 }
 
@@ -237,6 +252,24 @@ export const THINKING_MODES: { value: AssistantThinkingMode; label: string; note
   { value: 'off', label: '只有对话', note: '不显示思考过程（模型仍然会先想）' },
   { value: 'brief', label: '简洁思考', note: '回答下面附一小行思考要点' },
   { value: 'full', label: '详细思考过程', note: '整段思维链，折叠在「思考过程」里' },
+]
+
+/**
+ * 模型真正的「思考度」：与上面只控制显示的 AssistantThinkingMode 分开。
+ * - off：不让模型先想（Ollama 用 reasoning_effort:none，实测有效）；
+ * - low/medium/high：请求上游按对应强度思考，具体支持程度由服务商决定。
+ */
+export type AssistantThinkingEffort = 'off' | 'low' | 'medium' | 'high'
+
+export function normalizeThinkingEffort(value: unknown): AssistantThinkingEffort {
+  return value === 'off' || value === 'low' || value === 'high' ? value : 'medium'
+}
+
+export const THINKING_EFFORTS: { value: AssistantThinkingEffort; label: string; note: string }[] = [
+  { value: 'off', label: '关', note: '不让模型先思考，回答直接给结果' },
+  { value: 'low', label: '低', note: '只在必要时快速判断，思考短一点' },
+  { value: 'medium', label: '中', note: '默认强度，按模型自身节奏思考' },
+  { value: 'high', label: '高', note: '先充分思考约束与易错点，再给结论' },
 ]
 
 /** 一个服务商预设：只给默认地址、常见模型名与密钥申请入口，控件本身是通用的。 */
@@ -263,6 +296,12 @@ export interface AssistantSettings {
   thinking_mode: AssistantThinkingMode
   /** 后端给出的可选项（与 THINKING_MODES 同序），下拉直接用它。 */
   thinking_options: string[]
+  /** 模型级思考总开关。 */
+  thinking_enabled: boolean
+  /** 后台默认思考度。 */
+  thinking_effort: AssistantThinkingEffort
+  /** 思考度选项（off/low/medium/high）。 */
+  thinking_effort_options: string[]
   effective_base_url: string
   ready: boolean
   active: boolean
@@ -280,6 +319,8 @@ export interface AssistantSettingsInput {
   model: string
   timeout_seconds: number
   thinking_mode: AssistantThinkingMode
+  thinking_enabled: boolean
+  thinking_effort: AssistantThinkingEffort
 }
 
 /** 连通性测试结果：`ok` 表达成败（HTTP 仍是 200，失败原因在 `detail` 里）。 */

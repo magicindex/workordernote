@@ -70,3 +70,66 @@ func thinkingPayload(mode, reasoning string) (text string, truncated bool) {
 		return string(runes[:briefThinkingRunes]), true
 	}
 }
+
+// ---- 思考度（真正发给上游的思考强度）----
+//
+// 与上面的「思考过程显示」分开：
+//   - 显示口径只决定服务端把思维链裁多少给面板；
+//   - 思考度决定要不要让模型先想、以及给上游什么强度。
+//
+// 本机 Ollama 的 OpenAI 兼容接口认 reasoning_effort:"none"（实测能关掉思考，
+// 见 2026-12-07 对 qwen3.5:4b 的验证）；low/medium/high 由各家决定是否支持，
+// 不支持的会忽略。为了兼容不支持强度的模型，关掉思考时还会在系统提示词里
+// 明确要求「不要输出思考过程，直接回答」。
+const (
+	ThinkingEffortOff    = "off"
+	ThinkingEffortLow    = "low"
+	ThinkingEffortMedium = "medium"
+	ThinkingEffortHigh   = "high"
+
+	defaultThinkingEffort = ThinkingEffortMedium
+)
+
+// thinkingEffortOptions 顺序即界面顺序：关 / 低 / 中 / 高。
+var thinkingEffortOptions = []string{
+	ThinkingEffortOff,
+	ThinkingEffortLow,
+	ThinkingEffortMedium,
+	ThinkingEffortHigh,
+}
+
+func normalizeThinkingEffort(value string) string {
+	v := strings.TrimSpace(strings.ToLower(value))
+	for _, opt := range thinkingEffortOptions {
+		if v == opt {
+			return opt
+		}
+	}
+	return defaultThinkingEffort
+}
+
+func validThinkingEffort(value string) bool {
+	v := strings.TrimSpace(strings.ToLower(value))
+	for _, opt := range thinkingEffortOptions {
+		if v == opt {
+			return true
+		}
+	}
+	return false
+}
+
+// thinkingEffortInstruction 是追加到系统提示词里的「思考度」口径。
+// 关掉时额外要求直接给答案，避免上游不认 reasoning_effort 的模型仍然先想一大段。
+func thinkingEffortInstruction(effort string) string {
+	switch normalizeThinkingEffort(effort) {
+	case ThinkingEffortOff:
+		return "思考度：关。不要输出思考过程，直接给出最终回答。"
+	case ThinkingEffortLow:
+		return "思考度：低。只在必要时快速判断，不要展开长篇推理。"
+	case ThinkingEffortHigh:
+		return "思考度：高。先充分思考所有约束、边界与易错点，再给出结论。"
+	default:
+		// 中档是默认行为，不再额外加提示词，避免影响既有回答。
+		return ""
+	}
+}

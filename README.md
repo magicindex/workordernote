@@ -5,7 +5,7 @@
 
 - 源码与 Release：<https://github.com/magicindex/workordernote>
 - 镜像：`ghcr.io/magicindex/workordernote`（GitHub Container Registry，匿名可拉）
-- 当前版本：`0.51.4`
+- 当前版本：`0.52.0`
 
 > **本项目是衍生作品。** 基于开源项目
 > [TechFunWay/reminders](https://github.com/TechFunWay/reminders)（MIT 许可）衍生开发，
@@ -51,13 +51,14 @@
 
 ---
 
-## 最近更新（0.47.1 → 0.51.4）
+## 最近更新（0.47.1 → 0.52.0）
 
 > 逐条的开发记录在 [`ops/待发布改动.md`](ops/待发布改动.md)，部署记录在
 > [`ops/deployment-README.md`](ops/deployment-README.md)。
 
 | 版本 | 迭代内容 | 修的问题 |
 | --- | --- | --- |
+| 0.52.0 | **AI 思考度**：模型设置新增「开启思考」总开关与思考度（关/低/中/高）；对话面板可临时切换思考度，关掉时 Ollama 走 `reasoning_effort:none`、回答更快；低/中/高按上游支持发送 | 用户 2026-12-07：优化 AI，增加思考度开关 |
 | 0.51.4 | **新装实例自动补建信用卡栏目**：`credit_card_enabled` 开启时读取清单会 ensure「信用卡账单」固定栏目，新装/数据为空的账号侧栏不再缺信用卡入口；关掉仍隐藏、不删数据 | 用户 2026-12-07：安装后没有信用卡 |
 | 0.51.3 | **修复栏目功能开关关闭后打不开**：保存回执改为落到「栏目」页自己的设置卡片，修掉开关一直禁用、无法再打开的问题；失败时开关回退到已保存值，信用卡栏目可重新打开 | 用户 2026-12-07：功能开关关闭后打不开，信用卡页面不显示 |
 | 0.51.2 | **AI 浮窗四周边距统一 + 飞牛登录按钮按来源显隐**：取消贴顶贴底，浮窗四周各 16px，面板内四边内边距统一 16px；「使用飞牛 NAS 登录」只在飞牛网关域（桌面/应用中心/手机 App）显示，直连/外部端口隐藏；个人设置页显示飞牛账号关联状态（0.51.1 随本版发布） | 浮窗贴边/内边距不一致；外部端口点了飞牛登录走不通 |
@@ -123,7 +124,7 @@
 镜像发布在仓库自带的容器仓库，可直接拉取：
 
 ```bash
-docker pull ghcr.io/magicindex/workordernote:0.51.4
+docker pull ghcr.io/magicindex/workordernote:0.52.0
 ```
 
 ### 用仓库里的 compose 文件安装
@@ -143,7 +144,7 @@ docker compose up -d
 ```yaml
 services:
   workordernote:
-    image: ghcr.io/magicindex/workordernote:0.51.4
+    image: ghcr.io/magicindex/workordernote:0.52.0
     container_name: workordernote
     # 数据目录属主是 1000:1001 时必须对齐，否则容器写不进 SQLite 且不报错
     user: "1000:1001"

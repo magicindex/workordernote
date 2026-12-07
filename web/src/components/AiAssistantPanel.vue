@@ -195,6 +195,34 @@
           </span>
         </label>
 
+        <label class="flex flex-wrap items-center gap-2">
+          <input
+            v-model="form.thinking_enabled"
+            type="checkbox"
+            class="h-4 w-4 rounded border-border"
+            data-ai-thinking-enabled
+          />
+          <span class="text-xs font-bold text-foreground">开启思考</span>
+          <span class="text-[11px] text-muted-foreground">关闭后模型不再先思考（思考度强制为关），对话面板也不能再开</span>
+        </label>
+
+        <label class="block">
+          <span class="text-xs font-bold text-foreground">思考度</span>
+          <select
+            v-model="form.thinking_effort"
+            class="input-field !py-0 h-10 mt-1.5 text-[13px]"
+            :disabled="busy || !form.thinking_enabled"
+            data-ai-thinking-effort
+          >
+            <option v-for="effort in thinkingEfforts" :key="effort.value" :value="effort.value">
+              {{ effort.label }}
+            </option>
+          </select>
+          <span class="mt-1 block text-[11px] leading-4 text-muted-foreground">
+            {{ thinkingEffortNote }}
+          </span>
+        </label>
+
         <label class="block">
           <span class="text-xs font-bold text-foreground">对话里显示思考过程</span>
           <select
@@ -320,15 +348,18 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import {
   detectLocalOllama,
   getAssistantSettings,
+  normalizeThinkingEffort,
   normalizeThinkingMode,
   saveAssistantSettings,
   testAssistantSettings,
+  THINKING_EFFORTS,
   THINKING_MODES,
   type AssistantOllamaDetection,
   type AssistantProviderPreset,
   type AssistantSettings,
   type AssistantSettingsInput,
   type AssistantTestResult,
+  type AssistantThinkingEffort,
   type AssistantThinkingMode,
 } from '../api/assistant'
 
@@ -358,10 +389,14 @@ const form = reactive({
   model: '',
   timeout_seconds: 60,
   thinking_mode: 'brief' as AssistantThinkingMode,
+  thinking_enabled: true,
+  thinking_effort: 'medium' as AssistantThinkingEffort,
 })
 
-/** 三个档位的中文名（与对话面板共用一份，见 api/assistant.ts）。 */
+/** 三个显示档位的中文名（与对话面板共用一份，见 api/assistant.ts）。 */
 const thinkingChoices = THINKING_MODES
+/** 四个思考度（关/低/中/高），真正发给上游的强度。 */
+const thinkingEfforts = THINKING_EFFORTS
 
 /** 保存时的表单快照（序列化比较），用来判断「有未保存的改动」。 */
 const snapshot = ref('')
@@ -403,10 +438,17 @@ const pendingModelChange = computed(() => !!settings.value && (form.model || '')
  * （用户 2026-10-17 要求）。需要再换时点「列表（N）」展开，或重新拉一遍。
  */
 const modelsOpen = ref(false)
-/** 选中的档位说明：写清「它只影响显示、模型仍然会想」，免得被理解成省钱的开关。 */
+/** 显示口径说明：只影响面板，不改变模型是否思考。 */
 const thinkingNote = computed(() => {
   const mode = thinkingChoices.find((item) => item.value === form.thinking_mode)
-  return `${mode?.note || ''}。这是每个人的默认值：用户也可以在「呼叫小秘」面板里当场换（他自己的选择只影响他）；模型本身仍然会先想，这一项不改变上游用量。`
+  return `${mode?.note || ''}。这是每个人的默认值；它只影响面板显示，不改变模型是否思考（思考强度看上面的「思考度」）。`
+})
+/** 思考度说明：支持程度由服务商决定；Ollama 实测只认开/关，关最省时间。 */
+const thinkingEffortNote = computed(() => {
+  if (!form.thinking_enabled) return '总开关已关：所有对话都不让模型先思考。'
+  if (form.thinking_effort === 'off') return '关：不请求模型思考；Ollama 实测 reasoning_effort=none 可直接关掉思考。'
+  if (form.provider === 'ollama') return '低/中/高会原样发给上游；Ollama 目前对这三档的区分可能不明显，关最省时间。'
+  return '低/中/高按 OpenAI 兼容的 reasoning_effort 发给上游；不支持的服务商会忽略。'
 })
 const busy = computed(() => loading.value || saving.value || testing.value || pulling.value || detecting.value)
 const canTest = computed(() => !!(form.base_url || presetBaseURL.value))
@@ -465,6 +507,8 @@ function payload(): AssistantSettingsInput {
     model: form.model,
     timeout_seconds: Number(form.timeout_seconds) || 60,
     thinking_mode: form.thinking_mode,
+    thinking_enabled: form.thinking_enabled,
+    thinking_effort: form.thinking_effort,
   }
   if (form.api_key) out.api_key = form.api_key
   if (form.clear_api_key) out.clear_api_key = true
@@ -481,6 +525,8 @@ function applySettings(data: AssistantSettings) {
   form.model = data.model
   form.timeout_seconds = data.timeout_seconds
   form.thinking_mode = normalizeThinkingMode(data.thinking_mode)
+  form.thinking_enabled = data.thinking_enabled !== false
+  form.thinking_effort = normalizeThinkingEffort(data.thinking_effort)
   lastProviderId.value = data.provider
   snapshot.value = JSON.stringify(payload())
 }

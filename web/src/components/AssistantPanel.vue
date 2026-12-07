@@ -383,6 +383,23 @@
               @keydown.esc="mention.open && closeMention()"
               @blur="closeMention()"
             ></textarea>
+            <!-- 思考度：真正控制模型是否先思考、思考多深；后台可总关，用户可临时改。 -->
+            <div v-if="live" class="mt-2 flex flex-wrap items-center gap-1.5" data-assistant-thinking-effort>
+              <span class="text-[11px] font-bold text-muted-foreground">思考度</span>
+              <button
+                v-for="effort in thinkingEfforts"
+                :key="effort.value"
+                type="button"
+                class="assistant-chip"
+                :class="thinkingEffort === effort.value ? 'assistant-chip-on' : ''"
+                :disabled="!thinkingEnabled"
+                :data-assistant-thinking-effort-option="effort.value"
+                :data-assistant-thinking-effort-active="thinkingEffort === effort.value ? '1' : undefined"
+                :title="effort.note"
+                @click="pickThinkingEffort(effort.value)"
+              >{{ effort.label }}</button>
+              <span v-if="!thinkingEnabled" class="text-[11px] text-muted-foreground">后台已关闭思考</span>
+            </div>
             <!-- 思考过程口径：后台偏好定默认值，这里可以临时换（换完记住，下次打开还是它） -->
             <div v-if="live" class="mt-2 flex flex-wrap items-center gap-1.5" data-assistant-thinking>
               <span class="text-[11px] font-bold text-muted-foreground">思考过程</span>
@@ -399,7 +416,7 @@
               >{{ mode.label }}</button>
             </div>
             <div class="mt-2 flex items-center justify-between gap-2">
-              <span class="text-[11px] text-muted-foreground">{{ live ? (thinkingMode === 'off' ? '回答由后台配置的模型生成（不显示思考过程）' : '回答由后台配置的模型生成') : '没接模型：会按你的记录生成草稿' }}</span>
+              <span class="text-[11px] text-muted-foreground">{{ live ? (!thinkingEnabled ? '后台已关闭模型思考' : thinkingMode === 'off' ? '回答由后台配置的模型生成（不显示思考过程）' : '回答由后台配置的模型生成') : '没接模型：会按你的记录生成草稿' }}</span>
               <button
                 type="button"
                 class="assistant-send"
@@ -446,8 +463,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   chatWithAssistant,
   getAssistantStatus,
+  normalizeThinkingEffort,
   normalizeThinkingMode,
   saveAssistantNote,
+  THINKING_EFFORTS,
   THINKING_MODES,
   type AssistantDigestInput,
   type AssistantDigestView,
@@ -455,6 +474,7 @@ import {
   type AssistantMessage,
   type AssistantSource,
   type AssistantStatus,
+  type AssistantThinkingEffort,
   type AssistantThinkingMode,
 } from '../api/assistant'
 import { getAllConfigs, updateConfig } from '../api/config'
@@ -632,9 +652,17 @@ const rangeOptions = [
   { value: 'custom', label: '自定义…' },
 ]
 
-/** 思考过程：三个档位，默认跟后台偏好走，用户换了记在用户配置里。 */
+/** 思考过程：三个显示档位，默认跟后台偏好走，用户换了记在用户配置里。 */
 const thinkingChoices = THINKING_MODES
 const thinkingMode = ref<AssistantThinkingMode>('brief')
+
+/**
+ * 思考度：模型真正要不要想、想多深（关/低/中/高），与「思考过程显示」分开。
+ * 后台总开关关掉时这里只读，强制为关。
+ */
+const thinkingEfforts = THINKING_EFFORTS
+const thinkingEffort = ref<AssistantThinkingEffort>('medium')
+const thinkingEnabled = computed(() => status.value?.thinking_enabled !== false)
 
 const scope = ref({ option: '', from: '', to: '', keyword: '' })
 const scopeError = ref('')
@@ -777,18 +805,34 @@ async function refreshStatus() {
   }
 }
 
-/** 用户自己选过的档位优先，没选过就用后台偏好（status.thinking_mode）。 */
+/** 用户自己选过的档位优先，没选过就用后台偏好（status.thinking_mode / status.thinking_effort）。 */
 async function loadThinkingMode() {
   let mine = ''
+  let myEffort = ''
   try {
     const res = await getAllConfigs()
     mine = String(res.data?.data?.assistant_thinking_mode ?? '').trim()
+    myEffort = String(res.data?.data?.ai_user_thinking_effort ?? '').trim()
   } catch {
     // 读不到就按后台偏好走。
   }
   thinkingMode.value = mine
     ? normalizeThinkingMode(mine)
     : normalizeThinkingMode(status.value?.thinking_mode)
+  thinkingEffort.value = myEffort
+    ? normalizeThinkingEffort(myEffort)
+    : normalizeThinkingEffort(status.value?.thinking_effort)
+  if (!thinkingEnabled.value) thinkingEffort.value = 'off'
+}
+
+async function pickThinkingEffort(effort: AssistantThinkingEffort) {
+  if (!thinkingEnabled.value) return
+  thinkingEffort.value = effort
+  try {
+    await updateConfig('ai_user_thinking_effort', effort)
+  } catch (err: any) {
+    scopeError.value = `思考度没能记住：${err?.message || '保存失败'}`
+  }
 }
 
 async function pickThinkingMode(mode: AssistantThinkingMode) {
@@ -911,7 +955,13 @@ async function send(text?: string, option?: string) {
       messages.value.push({ role: 'assistant', content: placeholderReply(content), placeholder: true })
       return
     }
-    const answer = await chatWithAssistant(outgoing(), digest, chatTimeoutMs.value, thinkingMode.value)
+    const answer = await chatWithAssistant(
+      outgoing(),
+      digest,
+      chatTimeoutMs.value,
+      thinkingMode.value,
+      thinkingEnabled.value ? thinkingEffort.value : 'off',
+    )
     messages.value.push({
       role: 'assistant',
       content: answer.reply,

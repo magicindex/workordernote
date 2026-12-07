@@ -43,6 +43,10 @@ const (
 	keyAssistantName = "ai_assistant_name"
 	keyTimeout       = "ai_timeout_seconds"
 	keyThinkingMode  = "ai_thinking_mode"
+	// 思考度：真正控制模型是否思考、思考多深；与「显示思考过程」分开。
+	keyThinkingEnabled    = "ai_thinking_enabled"
+	keyThinkingEffort     = "ai_thinking_effort"
+	keyUserThinkingEffort = "ai_user_thinking_effort"
 )
 
 // defaultAssistantName 是没起名时的默认称呼。
@@ -183,6 +187,10 @@ type Settings struct {
 	// ThinkingMode 是「对话里显示思考过程」的后台偏好（off/brief/full，见
 	// thinking.go）。用户可在面板上临时换，后台这份是默认值。
 	ThinkingMode string
+	// ThinkingEnabled 是模型级总开关：关掉后所有对话都不让模型先思考。
+	ThinkingEnabled bool
+	// ThinkingEffort 是默认思考度（off/low/medium/high）；用户可在面板临时改。
+	ThinkingEffort string
 }
 
 // configValue 读一个 AI 配置项：库里有值就用库里的，否则退回注册表默认值。
@@ -253,14 +261,16 @@ func loadSettings(db *gorm.DB) Settings {
 		timeout = defaultTimeoutSeconds
 	}
 	settings := Settings{
-		Enabled:        configValue(db, keyEnabled) == "true",
-		Provider:       configValue(db, keyProvider),
-		BaseURL:        configValue(db, keyBaseURL),
-		APIKey:         strings.TrimSpace(configValue(db, keyAPIKey)),
-		Model:          strings.TrimSpace(configValue(db, keyModel)),
-		SystemPrompt:   strings.TrimSpace(configValue(db, keySystemPrompt)),
-		TimeoutSeconds: timeout,
-		ThinkingMode:   normalizeThinkingMode(configValue(db, keyThinkingMode)),
+		Enabled:         configValue(db, keyEnabled) == "true",
+		Provider:        configValue(db, keyProvider),
+		BaseURL:         configValue(db, keyBaseURL),
+		APIKey:          strings.TrimSpace(configValue(db, keyAPIKey)),
+		Model:           strings.TrimSpace(configValue(db, keyModel)),
+		SystemPrompt:    strings.TrimSpace(configValue(db, keySystemPrompt)),
+		TimeoutSeconds:  timeout,
+		ThinkingMode:    normalizeThinkingMode(configValue(db, keyThinkingMode)),
+		ThinkingEnabled: configValue(db, keyThinkingEnabled) != "false",
+		ThinkingEffort:  normalizeThinkingEffort(configValue(db, keyThinkingEffort)),
 	}
 	if _, ok := presetByID(settings.Provider); !ok {
 		settings.Provider = defaultProviderID
@@ -378,6 +388,9 @@ type settingsInput struct {
 	Model          string `json:"model"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
 	ThinkingMode   string `json:"thinking_mode"`
+	// ThinkingEnabled 用指针：旧调用方/空草稿不传时表示「不改」，不能当成 false。
+	ThinkingEnabled *bool  `json:"thinking_enabled,omitempty"`
+	ThinkingEffort  string `json:"thinking_effort"`
 }
 
 // apply 在既有设置上套用入参，返回一份**未落库**的新设置（校验也在这里做）。
@@ -435,15 +448,32 @@ func (in settingsInput) apply(current Settings) (Settings, error) {
 		return current, fmt.Errorf("思考过程显示口径不支持：%s", thinking)
 	}
 
+	thinkingEnabled := current.ThinkingEnabled
+	if in.ThinkingEnabled != nil {
+		thinkingEnabled = *in.ThinkingEnabled
+	}
+	effort := strings.TrimSpace(strings.ToLower(in.ThinkingEffort))
+	if effort == "" {
+		effort = current.ThinkingEffort
+	}
+	if effort == "" {
+		effort = defaultThinkingEffort
+	}
+	if !validThinkingEffort(effort) {
+		return current, fmt.Errorf("思考度不支持：%s", effort)
+	}
+
 	next := Settings{
-		Enabled:        in.Enabled,
-		Provider:       provider,
-		BaseURL:        baseURL,
-		APIKey:         apiKey,
-		Model:          model,
-		SystemPrompt:   current.SystemPrompt,
-		TimeoutSeconds: timeout,
-		ThinkingMode:   thinking,
+		Enabled:         in.Enabled,
+		Provider:        provider,
+		BaseURL:         baseURL,
+		APIKey:          apiKey,
+		Model:           model,
+		SystemPrompt:    current.SystemPrompt,
+		TimeoutSeconds:  timeout,
+		ThinkingMode:    thinking,
+		ThinkingEnabled: thinkingEnabled,
+		ThinkingEffort:  effort,
 	}
 	// 开启时必须是「参数齐全」的状态：半套设置（比如开了但没模型名）会让用户
 	// 点开面板就收到报错，不如保存时直接说清差什么。
@@ -462,13 +492,15 @@ func saveSettings(db *gorm.DB, in settingsInput) (Settings, error) {
 		return Settings{}, err
 	}
 	values := map[string]string{
-		keyEnabled:      strconv.FormatBool(next.Enabled),
-		keyProvider:     next.Provider,
-		keyBaseURL:      next.BaseURL,
-		keyAPIKey:       next.APIKey,
-		keyModel:        next.Model,
-		keyTimeout:      strconv.Itoa(next.TimeoutSeconds),
-		keyThinkingMode: next.ThinkingMode,
+		keyEnabled:         strconv.FormatBool(next.Enabled),
+		keyProvider:        next.Provider,
+		keyBaseURL:         next.BaseURL,
+		keyAPIKey:          next.APIKey,
+		keyModel:           next.Model,
+		keyTimeout:         strconv.Itoa(next.TimeoutSeconds),
+		keyThinkingMode:    next.ThinkingMode,
+		keyThinkingEnabled: strconv.FormatBool(next.ThinkingEnabled),
+		keyThinkingEffort:  next.ThinkingEffort,
 	}
 	for key, value := range values {
 		if err := sysconfig.UpdateConfig(db, key, value, 0); err != nil {

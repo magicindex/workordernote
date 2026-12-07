@@ -1,5 +1,5 @@
 appname                    = workordernote
-version                    = 0.51.4
+version                    = 0.52.0
 display_name               = 工作序记
 desc                       = """
 任务、记事与日历一体的提醒应用：清单管理、定时提醒、记事归档、月历总览，支持站内消息、电子邮件、飞书机器人和 QQ 机器人通知。
@@ -19,6 +19,10 @@ service_port               = 8906
 checkport                  = false
 disable_authorization_path = false
 changelog                  = """
+v0.52.0 更新：
+1. AI 模型设置新增「开启思考」总开关和思考度（关/低/中/高）
+2. 对话面板新增思考度切换；关掉思考时回答更快
+
 v0.51.4 更新：
 1. 新装实例自动补建「信用卡账单」固定栏目，侧栏不再缺信用卡入口
 
