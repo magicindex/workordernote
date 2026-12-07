@@ -5,7 +5,7 @@
 
 - 源码与 Release：<https://github.com/magicindex/workordernote>
 - 镜像：`ghcr.io/magicindex/workordernote`（GitHub Container Registry，匿名可拉）
-- 当前版本：`0.51.1`
+- 当前版本：`0.51.2`
 
 > **本项目是衍生作品。** 基于开源项目
 > [TechFunWay/reminders](https://github.com/TechFunWay/reminders)（MIT 许可）衍生开发，
@@ -51,13 +51,14 @@
 
 ---
 
-## 最近更新（0.47.1 → 0.51.1）
+## 最近更新（0.47.1 → 0.51.2）
 
 > 逐条的开发记录在 [`ops/待发布改动.md`](ops/待发布改动.md)，部署记录在
 > [`ops/deployment-README.md`](ops/deployment-README.md)。
 
 | 版本 | 迭代内容 | 修的问题 |
 | --- | --- | --- |
+| 0.51.2 | **AI 浮窗四周边距统一 + 飞牛登录按钮按来源显隐**：取消贴顶贴底，浮窗四周各 16px，面板内四边内边距统一 16px；「使用飞牛 NAS 登录」只在飞牛网关域（桌面/应用中心/手机 App）显示，直连/外部端口隐藏；个人设置页显示飞牛账号关联状态（0.51.1 随本版发布） | 浮窗贴边/内边距不一致；外部端口点了飞牛登录走不通 |
 | 0.51.1 | **个人设置页增加「飞牛账号」关联说明**：已关联时显示绑定的飞牛账号用户名，未关联时说明登录页绑定方式；新增只读接口 `GET /api/auth/fnos/binding` | 用户绑定成功后不知道在哪看/怎么说明 |
 | 0.51.0 | **应用中心版飞牛账号关联 / 直接登录；AI 小秘自动处理思考模型**：商店版改走飞牛统一网关，登录页可用「使用飞牛 NAS 登录」把已有应用账号与飞牛账号关联，之后从桌面 / 应用中心打开免密进入；本地 qwen3.5:4b 这类思考模型只出思维链时自动关思考重答；SW 作用域收窄到应用前缀 | 商店版没有飞牛登录/绑定入口；「写今年的年报」等长回答只得到「只输出了思考过程」 |
 | 0.50.1 | **修复首页看板时间段任务的结束时间/倒计时**：结束、倒计时、24 小时标红、逾期天数改用 `end_at`，不再把开始时间当结束；首页的「12/8 – 12/12」任务现在与列表、日历、详情一致显示 12/12 23:59 和剩余 12 天 | 首页把时间段任务的开始时间 12/8 08:24 写成结束、剩余少算成 7 天，与其它页面不一致 |
@@ -120,7 +121,7 @@
 镜像发布在仓库自带的容器仓库，可直接拉取：
 
 ```bash
-docker pull ghcr.io/magicindex/workordernote:0.51.1
+docker pull ghcr.io/magicindex/workordernote:0.51.2
 ```
 
 ### 用仓库里的 compose 文件安装
@@ -140,7 +141,7 @@ docker compose up -d
 ```yaml
 services:
   workordernote:
-    image: ghcr.io/magicindex/workordernote:0.51.1
+    image: ghcr.io/magicindex/workordernote:0.51.2
     container_name: workordernote
     # 数据目录属主是 1000:1001 时必须对齐，否则容器写不进 SQLite 且不报错
     user: "1000:1001"

@@ -1,7 +1,7 @@
 {
   "appname": "workordernote",
   "display_name": "工作序记",
-  "version": "0.51.1",
+  "version": "0.51.2",
   "desc": "任务、记事与日历一体的提醒应用",
   "author": "WorkOrderNote（工作序记）",
   "website": "https://github.com/magicindex/workordernote",
