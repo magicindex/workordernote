@@ -363,6 +363,18 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
   `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
   应用中心桌面打开并绑定飞牛账号。
+- **0.52.0 发版（2026-12-07 15:2x）**：AI 思考度。源码提交 `81fcd4f`，tag `v0.52.0`；镜像
+  `ghcr.io/magicindex/workordernote:0.52.0`（manifest
+  `sha256:26a2755ef3d7ad3f01937a89b68db631b00eaf5d97b1a67955fb3f4994be94d8`）。模型设置新增
+  「开启思考」总开关 + 思考度（关/低/中/高）；对话面板新增思考度切换（个人保存
+  `ai_user_thinking_effort`）。关档对 Ollama 发 `reasoning_effort:none`（实测 qwen3.5:4b
+  约 1.1s、无思维链；low/medium/high 当前模型只区分开/关），非 Ollama 的关档不发该字段
+  以避免 400。Gitea Release **v0.52.0（id 299）**：
+  <http://192.168.3.200:3000/cyberzero/WorkOrderNote/releases/tag/v0.52.0>；商店包直链
+  <http://192.168.3.200:3000/cyberzero/WorkOrderNote/releases/download/v0.52.0/com.cyberzero.workordernote_0.52.0_amd64.fpk>
+  （1,051,160 B，sha256 `d5ff2063b533ff698bd07f39964111e18ea45400708853bf4f720fe5086ff25f`）。
+  本机用临时库 + 201 Ollama 实测：面板思考度关→4s 回答、无思维链；管理页开关/下拉正常。
+  201/200 线上仍是 0.51.2；装 0.52.0 即可获得该功能，数据保留。
 - **0.51.4 发版（2026-12-07 14:5x）**：修「新装实例侧栏没有信用卡」。源码提交 `e1c797f`，tag
   `v0.51.4`；镜像 `ghcr.io/magicindex/workordernote:0.51.4`（manifest
   `sha256:0e9cf4327f37bb282b736985cd6c46257c5e885d39b9b9eb3881d3e73b4a2471`）。原因：
