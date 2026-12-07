@@ -332,6 +332,36 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   `fnosApp` 走。201 只热更 `${TRIM_APPDEST}/web`（备份 `web.bak-pre-authorigin`）；实测直连
   8907 登录页无按钮、网关代理页有按钮；200 未动。
 
+### 2026-12-07：0.51.2 发版（201 正式包 / 200 手动镜像）+ Gitea Release v0.51.2
+
+> **0.51.2**：源码提交 `d10a37c`（tag `v0.51.2`）；镜像
+> `ghcr.io/magicindex/workordernote:0.51.2` / `192.168.3.200:3000/cyberzero/workordernote:0.51.2`，
+> registry manifest `sha256:98ae3035e295222e40ec1c6ccefe95c6fd882037fd83d8a861770431634db88e`。
+> 用户指令：「更新 192.168.3.200 201 同步打包最新版本 上传仓库，更新迭代信息，仓库发包最新版本」。
+
+- **本版内容**：AI 浮窗取消贴顶贴底、四周 16px，面板内四边内边距 16px；飞牛登录按钮只在
+  飞牛网关域显示（外部端口隐藏）；个人设置页「飞牛账号」卡片（0.51.1 随本版发布）。
+- **201（本机）**：应用中心正式重装 **0.51.2**（uninstall → install-fpk
+  `release/0.51.2/com.cyberzero.workordernote_0.51.2_amd64.fpk`，签名 verified）；升级前备份
+  `/vol1/1000/Docker/workordernote/data.bak-pre0512-20261207-042401.tgz`（27.1M）；装完把数据
+  恢复到 `${TRIM_PKGVAR}/data` 并 chown 817:810。`/api/version` = `0.51.2 / d10a37c`，应用中心
+  列表 0.51.2 running，`integrity_check=ok`（197 条未删提醒），王耀辉登录与飞牛绑定保留。
+- **200（远端）**：应用中心安装 **失败**——`install-fpk` 对 0.51.2 和旧的 0.50.1 都返回
+  `code 10500`（`vo.InstallTask(nil)`；appcenter 日志伴随 `aps.fnnas.com` 的
+  `check app list` 超时；同一 0.50.1 包此前能装，说明是 200 的 appcenter/云端状态问题，不是新包）。
+  为避免 200 停在停止状态，已手动恢复：`docker save` 0.51.2 → scp → `docker load` → 以
+  `/vol1/1000/Docker/workordernote/data` 为数据盘、8907 端口启动 `workordernote-store`
+  （image `ghcr.io/magicindex/workordernote:0.51.2`，direct port）。`/api/version` =
+  `0.51.2 / d10a37c`，登录/数据正常（2 用户、196 条提醒，`integrity_check` 见备份）。
+  **遗留**：200 的应用中心包已被 uninstall，桌面图标/应用中心列表暂时没有；等 200 的
+  appcenter 能正常安装（云端可达）后，用 Gitea Release 里的 0.51.2 fpk 重装即可恢复入口。
+- **发行物**：`release/0.51.2/` 七件——Linux tar（21M）、原生 fpk（22M）、商店 fpk（1.0M）、
+  screenshots zip、docker-compose.yml、CHANGELOG.md、SHA256SUMS；已上传 **Gitea Release
+  `v0.51.2`（id 296）**：<http://192.168.3.200:3000/cyberzero/WorkOrderNote/releases/tag/v0.51.2>，
+  7 个资产全部 201。tag `v0.51.2` 指向 `d10a37c` 并已推 origin。
+- **回滚**：201 用 0.51.1/0.51.0 镜像与 `${TRIM_PKGVAR}/data` 备份；200 用 `/vol1/1000/...` 数据
+  （升级前备份 `data.bak-pre0512-20261207-042532.tgz`，8.9M）与 0.51.0 镜像。
+
 ### 2026-12-03：0.50.1 应用中心签名包（未上传开发者中心）
 
 - 使用已导入的 fnOS 开发者证书（`CN=fnOS Development: dev_61e67b1c42`）重新打包 0.50.1：
