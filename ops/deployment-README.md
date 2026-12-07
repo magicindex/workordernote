@@ -321,10 +321,11 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   `0.51.1 / c51ae06`；`/api/auth/fnos/binding` = `{linked:true, fnos_username:"王耀辉"}`；
   浏览器打开 `/admin/profile` 卡片显示「已关联 / 飞牛账号：王耀辉」。应用中心清单仍 0.51.0
   （热更），0.51.1 包待正式升级；200 未动。
-- **2026-12-06 13:4x：AI 面板四边内边距统一**：头部 `px-4 py-3` → `p-4`，输入区/管理面板
-  `px-3` → `p-4`，与对话区一致；桌面浮窗贴顶贴底不变（只统一面板内四边）。201 只热更
-  `${TRIM_APPDEST}/web`（备份 `web.bak-pre-pad`），浏览器实测头部/对话区/输入区 padding 均 16px；
-  200 未动。
+- **2026-12-06/07：AI 面板内外边距统一**：① 面板内头部 `px-4 py-3` → `p-4`，输入区/管理面板
+  `px-3` → `p-4`，与对话区一致；② 用户追加「取消贴顶贴底，周边边距一致」后，桌面浮窗
+  `.assistant-shell` 的 `inset: 0 16px 0 auto` → `inset: 16px 16px 16px auto`。201 只热更
+  `${TRIM_APPDEST}/web`（备份 `web.bak-pre-pad` / `web.bak-pre-gap`），浏览器实测面板内 padding
+  均 16px、浮窗 top/bottom/right 各 16px（1440×1000 下 388×968），左到正文 16px；200 未动。
 
 ### 2026-12-03：0.50.1 应用中心签名包（未上传开发者中心）
 

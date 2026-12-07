@@ -1118,11 +1118,13 @@ onBeforeUnmount(() => {
      · 不铺满、不压暗背景，背后页面仍可正常滚动、点击；
      · 位置固定在右侧，MainLayout 会同步给正文让出等宽的槽（--assistant-float-width），
        所以正文不会被盖住；
-     · 高度跟着实际可视视口走，顶部贴顶、底部贴底（用户 2026-11-14：顶部不要空着，底部也别留 16px）。
+     · 四周各留 16px（用户 2026-12-07：取消贴顶贴底，周边边距一致）。MainLayout 给正文让出的槽
+       是 --assistant-float-width + 2rem，正好等于「面板宽度 + 左右各 16px」，所以左边到正文、右边到
+       窗口边缘、上下到视口边缘都是 16px。
    窗口宽度与留槽宽度共用 style.css 里的 --assistant-float-width，改一处两边一起变。 */
 @media (min-width: 1024px) {
   .assistant-shell {
-    inset: 0 16px 0 auto;
+    inset: 16px 16px 16px auto;
     width: var(--assistant-float-width, 388px);
     height: auto;
     justify-content: stretch;
