@@ -223,22 +223,7 @@
           </span>
         </label>
 
-        <label class="block">
-          <span class="text-xs font-bold text-foreground">对话里显示思考过程</span>
-          <select
-            v-model="form.thinking_mode"
-            class="input-field !py-0 h-10 mt-1.5 text-[13px]"
-            :disabled="busy"
-            data-ai-thinking-mode
-          >
-            <option v-for="mode in thinkingChoices" :key="mode.value" :value="mode.value">
-              {{ mode.label }}
-            </option>
-          </select>
-          <span class="mt-1 block text-[11px] leading-4 text-muted-foreground">
-            {{ thinkingNote }}
-          </span>
-        </label>
+
 
         <label class="block">
           <span class="text-xs font-bold text-foreground">请求超时（秒）</span>
@@ -353,7 +338,6 @@ import {
   saveAssistantSettings,
   testAssistantSettings,
   THINKING_EFFORTS,
-  THINKING_MODES,
   type AssistantOllamaDetection,
   type AssistantProviderPreset,
   type AssistantSettings,
@@ -393,10 +377,8 @@ const form = reactive({
   thinking_effort: 'medium' as AssistantThinkingEffort,
 })
 
-/** 三个显示档位的中文名（与对话面板共用一份，见 api/assistant.ts）。 */
-const thinkingChoices = THINKING_MODES
-/** 四个思考度（关/低/中/高），真正发给上游的强度。 */
-const thinkingEfforts = THINKING_EFFORTS
+/** 后台只保留低/中/高：关由「开启思考」总开关表达，避免两个“关”重复。 */
+const thinkingEfforts = THINKING_EFFORTS.filter((item) => item.value !== 'off')
 
 /** 保存时的表单快照（序列化比较），用来判断「有未保存的改动」。 */
 const snapshot = ref('')
@@ -438,11 +420,6 @@ const pendingModelChange = computed(() => !!settings.value && (form.model || '')
  * （用户 2026-10-17 要求）。需要再换时点「列表（N）」展开，或重新拉一遍。
  */
 const modelsOpen = ref(false)
-/** 显示口径说明：只影响面板，不改变模型是否思考。 */
-const thinkingNote = computed(() => {
-  const mode = thinkingChoices.find((item) => item.value === form.thinking_mode)
-  return `${mode?.note || ''}。这是每个人的默认值；它只影响面板显示，不改变模型是否思考（思考强度看上面的「思考度」）。`
-})
 /** 思考度说明：支持程度由服务商决定；Ollama 实测只认开/关，关最省时间。 */
 const thinkingEffortNote = computed(() => {
   if (!form.thinking_enabled) return '总开关已关：所有对话都不让模型先思考。'
@@ -526,7 +503,8 @@ function applySettings(data: AssistantSettings) {
   form.timeout_seconds = data.timeout_seconds
   form.thinking_mode = normalizeThinkingMode(data.thinking_mode)
   form.thinking_enabled = data.thinking_enabled !== false
-  form.thinking_effort = normalizeThinkingEffort(data.thinking_effort)
+  const effort = normalizeThinkingEffort(data.thinking_effort)
+  form.thinking_effort = effort === 'off' ? 'medium' : effort
   lastProviderId.value = data.provider
   snapshot.value = JSON.stringify(payload())
 }
