@@ -111,6 +111,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { register, bindFnOSAccount, fnosLogin } from '../api/auth'
 import { useAuthStore } from '../stores/auth'
 import { resolveFnOSGatewayEntry, startFnOSAccountSwitch, startFnOSAuthorize, startFnOSFullPageAuthorize, tryIssueFnOSTicket, fnOSMobileClient } from '../utils/fnos-auth'
+import { onFnOSGatewayOrigin } from '../utils/gateway'
 import { SK } from '../utils/storage-keys'
 import AuthShell from '../components/auth/AuthShell.vue'
 import AuthField from '../components/auth/AuthField.vue'
@@ -128,12 +129,12 @@ const errorMsg = ref('')
 const successMsg = ref('')
 const disabled = ref(false)
 const fnosMode = ref<'register' | 'bind'>(route.query.fnos_mode === 'bind' ? 'bind' : 'register')
-// 按钮与绑定态的显隐以服务端运行形态为准（authStore.fnosApp，随启动引导
-// 取回）：非「-fnos-app」部署（裸二进制 / Docker）一律藏掉，编译期标志只是
-// 引导返回前的兜底默认。?fnos=bind 只会由飞牛授权流程带回，非飞牛部署下
-// 即便被人手工拼进地址也不该进入绑定界面。
+// 绑定态只认服务端运行形态（authStore.fnosApp）：?fnos=bind 只会由飞牛授权
+// 流程带回，非飞牛部署下即便被人手工拼进地址也不该进入绑定界面。
 const isFnOSBinding = computed(() => authStore.fnosApp && route.query.fnos === 'bind')
-const fnosEnabled = computed(() => authStore.fnosApp)
+// 「使用飞牛 NAS 登录」按钮只在**飞牛网关域**显示；直连端口（局域网 IP:端口 /
+// 外部端口）取不到网关会话，不摆这条走不通的入口。
+const fnosEnabled = computed(() => authStore.fnosApp && onFnOSGatewayOrigin())
 const fnosUsername = computed(() => typeof route.query.fnos_username === 'string' ? route.query.fnos_username : '')
 // 页内确认框：弹窗不可用（飞牛手机 App 网页视图）时就地签票后的确认入口；
 // 初始化（无任何用户）时路由守卫会把登录页弹回注册页，确认框必须在本页完成。
@@ -159,14 +160,14 @@ onMounted(async () => {
   disabled.value = authStore.allowRegister === false && !authStore.setupRequired && !isFnOSBinding.value
   // 每次都重新解析一次入口：应用就跑在网关域时它立即返回当前源地址并写入
   // localStorage，把服务端登记里可能残留的、来自另一个网络的旧入口纠正掉。
-  if (fnosEnabled.value) {
+  if (authStore.fnosApp) {
     await resolveFnOSGatewayEntry({ servicePort: servicePort.value, entry: gatewayEntry.value })
   }
   // 整页授权流程返回的场景：票据已由 main.ts 从 hash 接到 sessionStorage；
   // 确认动作已在授权页完成，这里拿票据直接继续（登录换取绑定上下文）。
   // 否则用户会在注册页看到「什么都没发生」，票据也白白过期。
   const existingTicket = sessionStorage.getItem(SK.fnosTicket)
-  if (fnosEnabled.value && existingTicket && !authStore.isAuthenticated) {
+  if (authStore.fnosApp && existingTicket && !authStore.isAuthenticated) {
     if (isFnOSBinding.value || authStore.setupRequired) {
       errorMsg.value = ''
       confirmFnOSAccount()

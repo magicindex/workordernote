@@ -91,6 +91,7 @@ import { bindFnOSAccount, login, fnosLogin } from '../api/auth'
 import { getPublicConfigs } from '../api/config'
 import { useAuthStore } from '../stores/auth'
 import { resolveFnOSGatewayEntry, startFnOSAccountSwitch, startFnOSAuthorize, startFnOSFullPageAuthorize, tryIssueFnOSTicket, fnOSMobileClient } from '../utils/fnos-auth'
+import { onFnOSGatewayOrigin } from '../utils/gateway'
 import { SK } from '../utils/storage-keys'
 import { isNarrowNow } from '../utils/use-narrow'
 import { mobileHomePath } from '../utils/mobile-nav'
@@ -122,10 +123,11 @@ const fnosConfirmUsername = ref('')
 const showFnOSConfirm = ref(false)
 // 手机端不提供「切换飞牛账号」（见 fnOSMobileClient 注释），改为提示在飞牛 App 内切换。
 const fnosMobile = fnOSMobileClient()
-// 按钮显隐以服务端运行形态为准（authStore.fnosApp，随启动引导取回）：
-// 非「-fnos-app」部署（裸二进制 / Docker）一律藏掉，编译期标志只是引导
-// 返回前的兜底默认。
-const fnosEnabled = computed(() => authStore.fnosApp)
+// 按钮显隐要同时满足两条：服务端确实以飞牛应用模式运行（authStore.fnosApp），
+// 且**本次页面就是通过飞牛统一网关打开的**（window.__FNOS_GATEWAY__）。
+// 直连端口（局域网 IP:端口 / 外部端口）上取不到网关会话，按钮点了也走不通，
+// 所以只在飞牛桌面 / 应用中心 / 手机 App 的网关域里显示。
+const fnosEnabled = computed(() => authStore.fnosApp && onFnOSGatewayOrigin())
 // 后端真实服务端口与实际登记的网关入口都随启动引导（/api/bootstrap）一起
 // 取回，存在 store 里：登录页不必再为这两个值单独发一次版本查询，弱网下
 // 用户点「使用飞牛 NAS 登录」时已经握有入口，没有等待也没有竞态。
@@ -339,7 +341,9 @@ onMounted(async () => {
   } catch { /* 读不到就按 7 天显示 */ }
   // 整页授权流程带回的票据由 main.ts 从 hash 接到 sessionStorage，这里直接读；
   // 服务端口与网关入口已随启动引导取回并缓存在 store / localStorage。
-  if (!fnosEnabled.value) return
+  // 注意用 fnosApp 而不是按钮显隐：直连端口上按钮不显示，但授权页仍可能把
+  // 一次性票据经 hash 回传（main.ts 已接到 sessionStorage），这条要照常处理。
+  if (!authStore.fnosApp) return
   // 每次都重新解析一次入口：应用就跑在网关域时它立即返回当前源地址并写入
   // localStorage，把服务端登记里可能残留的、来自另一个网络的旧入口（例如只在
   // 内网打开过记下的 10.x 地址）就地纠正掉。

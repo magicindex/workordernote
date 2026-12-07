@@ -326,6 +326,11 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   `.assistant-shell` 的 `inset: 0 16px 0 auto` → `inset: 16px 16px 16px auto`。201 只热更
   `${TRIM_APPDEST}/web`（备份 `web.bak-pre-pad` / `web.bak-pre-gap`），浏览器实测面板内 padding
   均 16px、浮窗 top/bottom/right 各 16px（1440×1000 下 388×968），左到正文 16px；200 未动。
+- **2026-12-07：飞牛登录按钮按来源显隐**：用户要求「飞牛内部登陆显示、外部端口不显示」。
+  `LoginView`/`RegisterView` 的 `fnosEnabled` 改为 `authStore.fnosApp && onFnOSGatewayOrigin()`
+  （`window.__FNOS_GATEWAY__` 由服务端按文档请求是否走网关 socket 注入）；票据/绑定流程仍按
+  `fnosApp` 走。201 只热更 `${TRIM_APPDEST}/web`（备份 `web.bak-pre-authorigin`）；实测直连
+  8907 登录页无按钮、网关代理页有按钮；200 未动。
 
 ### 2026-12-03：0.50.1 应用中心签名包（未上传开发者中心）
 
