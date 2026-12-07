@@ -355,6 +355,19 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   `0.51.2 / d10a37c`，登录/数据正常（2 用户、196 条提醒，`integrity_check` 见备份）。
   **遗留**：200 的应用中心包已被 uninstall，桌面图标/应用中心列表暂时没有；等 200 的
   appcenter 能正常安装（云端可达）后，用 Gitea Release 里的 0.51.2 fpk 重装即可恢复入口。
+- **补记（同日 13:1x）**：200 的 appcenter 安装其实是**异步完成**的——appcenter 重启后
+  安装任务继续跑完，应用中心列表已是 `0.51.2 running`，容器为正式商店网关包（image 0.51.2，
+  挂载 `/vol1/@appdata/com.cyberzero.workordernote` → `/appdata`、`/vol1/@appcenter/.../web`
+  → `/web`）。之前手动起的 direct-port 容器已被替换；数据已从
+  `/vol1/1000/Docker/workordernote/data` 复制到 `${TRIM_PKGVAR}/data`（chown 946:941，注意
+  源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
+  `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
+  应用中心桌面打开并绑定飞牛账号。
+- **补记（同日 13:2x）：功能开关热修**：用户报「关闭后打不开，信用卡页面不显示」——根因是
+  `SettingsView` 的 `listRef` 只指向「常用」ConfigGroupList，栏目页功能开关/免打扰的
+  markSaved 落错实例，`saving` 一直 true。已拆 `featureListRef`/`dndListRef` 按 key 回执，
+  ConfigGroupList 失败回退/成功同步 editValue。201、200 的 web 均热更
+  （备份 `web.bak-pre-togglefix`），200 浏览器实测开关关→开可用、侧栏「信用卡账单」恢复。
 - **发行物**：`release/0.51.2/` 七件——Linux tar（21M）、原生 fpk（22M）、商店 fpk（1.0M）、
   screenshots zip、docker-compose.yml、CHANGELOG.md、SHA256SUMS；已上传 **Gitea Release
   `v0.51.2`（id 296）**：<http://192.168.3.200:3000/cyberzero/WorkOrderNote/releases/tag/v0.51.2>，

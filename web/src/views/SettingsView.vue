@@ -69,9 +69,9 @@
 
         <!-- 栏目：左栏功能开关，右栏免打扰 + 系统栏目位置，右侧补满 -->
         <div v-show="activeTab === 'modules'" class="grid items-start gap-4 sm:gap-5 md:grid-cols-2" data-modules-two-cols>
-          <ConfigGroupList :items="featureItems" :columns="1" @save="handleSave" />
+          <ConfigGroupList ref="featureListRef" :items="featureItems" :columns="1" @save="handleSave" />
           <div class="space-y-4">
-            <ConfigGroupList :items="dndItems" :columns="1" @save="handleSave" />
+            <ConfigGroupList ref="dndListRef" :items="dndItems" :columns="1" @save="handleSave" />
             <SystemListPrefs />
           </div>
         </div>
@@ -143,6 +143,17 @@ const loading = ref(false)
 const errorMsg = ref('')
 const authStore = useAuthStore()
 const listRef = ref<InstanceType<typeof ConfigGroupList> | null>(null)
+// 「栏目」页的功能开关/免打扰是另外两个 ConfigGroupList 实例；保存后必须把
+// 对应实例的 saving 复位，否则开关会一直 disabled（用户报「关闭后打不开」）。
+const featureListRef = ref<InstanceType<typeof ConfigGroupList> | null>(null)
+const dndListRef = ref<InstanceType<typeof ConfigGroupList> | null>(null)
+const featureKeys = new Set(['credit_card_enabled', 'notebook_enabled', 'ceremony_enabled', 'timetable_enabled', 'nudge_enabled', 'trash_auto_clear_days'])
+const dndKeys = new Set(['dnd_enabled', 'dnd_start_time', 'dnd_end_time'])
+function listFor(key: string): InstanceType<typeof ConfigGroupList> | null {
+  if (featureKeys.has(key)) return featureListRef.value
+  if (dndKeys.has(key)) return dndListRef.value
+  return listRef.value
+}
 const lists = ref<ReminderList[]>([])
 // 默认清单只能从普通清单里选：信用卡账单是固定栏目，不适合当默认清单。
 const navLists = computed(() => lists.value.filter((l) => l.template !== 'credit_card'))
@@ -239,7 +250,7 @@ async function handleSave(key: string, value: string) {
       if (key === 'nudge_enabled') {
         authStore.setNudgeEnabled(value !== 'false')
       }
-      listRef.value?.markSaved(key)
+      listFor(key)?.markSaved(key)
       // 让外壳（MainLayout）等常驻组件立刻响应外观类偏好：AI 入口样式、周起始日等。
       window.dispatchEvent(new CustomEvent('config-changed', { detail: { key, value } }))
       if (key === 'theme_mode') {
@@ -253,11 +264,11 @@ async function handleSave(key: string, value: string) {
       }
     } else {
       errorMsg.value = res.data?.message || '保存失败'
-      listRef.value?.markFailed(key)
+      listFor(key)?.markFailed(key)
     }
   } catch (err: any) {
     errorMsg.value = err.response?.data?.message || '网络错误'
-    listRef.value?.markFailed(key)
+    listFor(key)?.markFailed(key)
   }
 }
 </script>

@@ -300,6 +300,10 @@ watch(
         rowState[item.key] = { editValue: item.value, saving: false }
       } else if (!existing.saving && existing.editValue !== item.value) {
         existing.editValue = item.value
+      } else if (existing.saving && existing.editValue === item.value) {
+        // 父组件已经用新值更新了 items（成功保存的回执），但父组件的 markSaved
+        // 万一没落到这个实例上，也把 saving 复位，避免开关永远 disabled。
+        existing.saving = false
       }
     }
   },
@@ -356,10 +360,18 @@ function emitSave(item: ConfigMeta) {
 // items prop change cascades through the watcher.
 defineExpose({
   markSaved(key: string) {
-    if (rowState[key]) rowState[key].saving = false
+    if (!rowState[key]) return
+    rowState[key].saving = false
+    // 以服务端/父组件确认后的值为准（int 归一化等场景下 editValue 可能不同）。
+    const item = props.items.find((it) => it.key === key)
+    if (item) rowState[key].editValue = item.value
   },
   markFailed(key: string) {
-    if (rowState[key]) rowState[key].saving = false
+    if (!rowState[key]) return
+    rowState[key].saving = false
+    // 失败时把乐观翻转的开关拨回已保存的值，不能让它停在「看起来已开」。
+    const item = props.items.find((it) => it.key === key)
+    if (item) rowState[key].editValue = item.value
   },
 })
 
