@@ -845,6 +845,16 @@
         :loading="removeLoading"
         @confirm="confirmRemove"
       />
+
+      <ConfirmDialog
+        v-model="backfillConfirmOpen"
+        title="是否补记内容？"
+        :message="backfillMessage"
+        confirm-text="补记"
+        cancel-text="取消"
+        @confirm="confirmBackfill"
+        @cancel="cancelBackfill"
+      />
     </template>
   </div>
 </template>
@@ -1491,6 +1501,29 @@ const emptyText = computed(() => view.value === 'completed'
 
 const quickDateOpen = ref(false)
 const quickDateAnchor = ref<HTMLElement | null>(null)
+// 「补记」：选择器里挑了过去的日期时，先弹确认；确认后把开始时间设成
+// 历史日期 + 当前时刻、结束时间设成历史日期 23:59，并在备注前加「补记！」。
+// 创建时间仍由后端写今天，这里不改。
+const quickBackfill = ref(false)
+const backfillConfirmOpen = ref(false)
+const backfillDate = ref<Date | null>(null)
+const backfillPrev = ref<null | {
+  due_at: string | null
+  start_at: string | null
+  end_at: string | null
+  notes: string
+  preset: string
+  dueSource: 'auto' | 'preset' | 'custom'
+  backfill: boolean
+}>(null)
+const backfillMessage = computed(() => {
+  const d = backfillDate.value
+  if (!d) return ''
+  const now = new Date()
+  const pad2 = (n: number) => String(n).padStart(2, '0')
+  const label = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+  return `这个日期已经过去。补记会把开始时间记为 ${label} ${pad2(now.getHours())}:${pad2(now.getMinutes())}、结束时间记为 ${label} 23:59（创建时间仍是今天），并在备注里加上「补记！」。`
+})
 
 // 新建框里那个「任务清单」选择框该默认选谁：
 //   - 在某个具体清单页面（/admin/list/:id）→ 跟着当前清单走；
@@ -1519,6 +1552,31 @@ const quickDatePicked = computed({
       && current.getDate() === value.getDate()) {
       return
     }
+    const picked = new Date(value.getFullYear(), value.getMonth(), value.getDate())
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    if (picked.getTime() < today.getTime()) {
+      // 历史日期：先别改表单，弹「是否补记内容」；确认后再落开始/结束/备注。
+      backfillPrev.value = {
+        due_at: quick.due_at ?? null,
+        start_at: quick.start_at ?? null,
+        end_at: quick.end_at ?? null,
+        notes: quick.notes || '',
+        preset: preset.value,
+        dueSource: quickDueSource.value,
+        backfill: quickBackfill.value,
+      }
+      backfillDate.value = picked
+      backfillConfirmOpen.value = true
+      return
+    }
+    // 今天/未来：回到普通「当天 23:59」；如果之前是补记，把补记字段和自动备注清掉。
+    quickBackfill.value = false
+    quick.start_at = null
+    quick.end_at = null
+    if ((quick.notes || '').startsWith(BACKFILL_NOTE)) {
+      quick.notes = (quick.notes || '').replace(/^补记！\s*/, '')
+    }
     const { h, m } = clockParts(DEFAULT_DUE_TIME)
     const d = new Date(value.getFullYear(), value.getMonth(), value.getDate(), h, m, 0, 0)
     quick.due_at = toLocalIso(d)
@@ -1526,6 +1584,43 @@ const quickDatePicked = computed({
     quickDueSource.value = 'custom'
   },
 })
+
+const BACKFILL_NOTE = '补记！'
+
+function confirmBackfill() {
+  const d = backfillDate.value
+  if (!d) return
+  const now = new Date()
+  const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), now.getHours(), now.getMinutes(), 0, 0)
+  const end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 0, 0)
+  quick.due_at = toLocalIso(end)
+  quick.start_at = toLocalIso(start)
+  quick.end_at = toLocalIso(end)
+  const notes = (quick.notes || '').trim()
+  quick.notes = notes.startsWith(BACKFILL_NOTE) ? notes : `${BACKFILL_NOTE}${notes ? ' ' + notes : ''}`
+  preset.value = ''
+  quickDueSource.value = 'custom'
+  quickBackfill.value = true
+  backfillConfirmOpen.value = false
+  backfillDate.value = null
+  backfillPrev.value = null
+}
+
+function cancelBackfill() {
+  const p = backfillPrev.value
+  if (p) {
+    quick.due_at = p.due_at
+    quick.start_at = p.start_at
+    quick.end_at = p.end_at
+    quick.notes = p.notes
+    preset.value = p.preset
+    quickDueSource.value = p.dueSource
+    quickBackfill.value = p.backfill
+  }
+  backfillConfirmOpen.value = false
+  backfillDate.value = null
+  backfillPrev.value = null
+}
 
 // toLocalIso 序列化为带本地时区偏移的 RFC3339 串（后端 time.Time 只认
 // RFC3339），既保住所选墙钟时间又不会因缺时区后缀被拒。
@@ -1758,15 +1853,18 @@ async function submitQuick() {
       // 报错要说准是哪一格：只有结束时间才叫「结束时间」，单点任务的是「到期时间」。
       const endMs = payload.end_at ? new Date(payload.end_at).getTime() : 0
       const dueMs = payload.due_at ? new Date(payload.due_at).getTime() : 0
-      if (endMs && endMs < Date.now() - 60_000) {
-        saving.value = false
-        showToast('结束时间不能早于现在', 'error')
-        return
-      }
-      if (!payload.end_at && dueMs && dueMs < Date.now() - 60_000) {
-        saving.value = false
-        showToast('到期时间不能早于现在', 'error')
-        return
+      // 补记是明确允许过去的：跳过「不能早于现在」的普通校验。
+      if (!quickBackfill.value) {
+        if (endMs && endMs < Date.now() - 60_000) {
+          saving.value = false
+          showToast('结束时间不能早于现在', 'error')
+          return
+        }
+        if (!payload.end_at && dueMs && dueMs < Date.now() - 60_000) {
+          saving.value = false
+          showToast('到期时间不能早于现在', 'error')
+          return
+        }
       }
     }
     await createReminder(payload)
@@ -1788,6 +1886,7 @@ async function submitQuick() {
     preset.value = isNote || planned ? '' : 'today'
     quickDueSource.value = 'auto'
     quickStartSource.value = 'auto'
+    quickBackfill.value = false
     quickExpanded.value = false
     quickNotesOpen.value = false
     quickOpen.value = quickOpenByDefault()
