@@ -106,10 +106,16 @@ export function bankLogoOf(bank: string): string | null {
 }
 
 /**
- * 卡面上标志旁边要写出来的名字：只有**非银行**的消费/信用付平台才返回名字，
- * 银行仍然只靠标志识别（用户此前明确要求「图标后边不再加 XX银行字样」）。
+ * 卡面标志位置旁边要写出来的名字：
+ *  - 非银行平台（支付宝/微信/京东金融）：名字（光看图标认不出是哪家）；
+ *  - 手动填写的「其它银行」/老数据自由文本：没有标志，显示用户填的银行名，
+ *    否则卡面只剩一个通用卡图标，认不出是哪家银行；
+ *  - 预设银行：不写名字（用户此前要求图标后边不再加 XX银行字样，靠标志识别）。
  */
 export function bankFaceLabelOf(bank: string): string {
-  const preset = bankPresetOf(bank)
-  return preset?.nonBank ? preset.name : ''
+  const name = String(bank || '').trim()
+  if (!name) return ''
+  const preset = bankPresetOf(name)
+  if (!preset) return name
+  return preset.nonBank ? preset.name : ''
 }

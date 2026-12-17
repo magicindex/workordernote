@@ -72,11 +72,11 @@
                   <rect x="2.5" y="5.5" width="19" height="13" rx="2.5" stroke-width="1.6" />
                   <path d="M2.5 10h19M6 13.5h4" stroke-width="1.6" stroke-linecap="round" />
                 </svg>
-                <!-- 非银行平台（支付宝 / 微信 / 京东金融）的标志认不出名字，
-                     在图标右边补上名字；银行仍只有标志（用户此前的要求）。 -->
+                <!-- 非银行平台（支付宝 / 微信 / 京东金融）与手动填写的银行名：
+                     在图标位置补上名字；预设银行仍只有标志（用户此前的要求）。 -->
                 <span
                   v-if="faceLabelOf(card)"
-                  class="whitespace-nowrap text-[11px] font-extrabold leading-none tracking-wide opacity-95 sm:text-[12px]"
+                  class="max-w-[9rem] truncate text-[11px] font-extrabold leading-none tracking-wide opacity-95 sm:text-[12px]"
                   data-card-face-label
                 >{{ faceLabelOf(card) }}</span>
               </div>
@@ -526,7 +526,7 @@ function maskNo(no: string) {
 function logoOf(card: CreditCard): string {
   return bankLogoOf(card.bank) || ''
 }
-/** 卡片上标志旁边的名字：只有非银行平台（支付宝 / 微信 / 京东金融）才写。 */
+/** 卡片上标志旁边的名字：非银行平台 + 手动填写的银行（无标志）才写。 */
 function faceLabelOf(card: CreditCard): string {
   return bankFaceLabelOf(card.bank)
 }
@@ -759,7 +759,7 @@ watch(isCardList, (v) => { if (v) void load() })
    标志单独一行在左上；下面一行「卡名 …… 持卡人」—— 卡名左端与标志左端齐（同一个
    竖列起点），持卡人在同一行、右对齐。layout 用 flex 而不是 grid：
    卡名可以换行，换下来的行仍从标志左端开始（与图标对齐），持卡人不被挤走。 */
-/* 标志 + 非银行平台的名字（名字只在非银行平台出现，见 utils/banks.ts 的 nonBank） */
+/* 标志 + 非银行平台 / 手动银行的名字（见 utils/banks.ts 的 bankFaceLabelOf） */
 .card-face-logo { @apply inline-flex items-center gap-1.5; }
 .card-title { @apply min-w-0; }
 
