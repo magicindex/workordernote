@@ -16,6 +16,7 @@
           {{ loading ? '读取中…' : '刷新' }}
         </button>
         <button class="btn-primary !h-8 !px-3 !text-[11px]" data-card-add @click="openCreate">+ 新建卡片</button>
+        <button class="btn-secondary !h-8 !px-3 !text-[11px]" data-card-bill @click="billOpen = true">账单</button>
       </div>
     </div>
 
@@ -129,8 +130,9 @@
             <span v-if="card.current.paid_at" class="text-muted-foreground">· {{ card.current.paid_at.slice(0, 10) }}</span>
           </span>
           <span v-else class="text-foreground" data-card-amount>
-            <span class="sm:hidden">本期</span>应还 <b class="text-[14px]">¥{{ formatCents(card.current?.amount_cents) }}</b>
-            <span v-if="!card.current?.amount_cents" class="text-[11px] font-medium text-muted-foreground">（还没填金额）</span>
+            <span class="sm:hidden">本期</span>应还 <b class="text-[14px]">¥{{ formatCents(currentRepay(card)) }}</b>
+            <span v-if="card.current_charges_cents" class="ml-1 text-[10px] font-medium text-muted-foreground" data-card-charges-total>含刷卡 ¥{{ formatCents(card.current_charges_cents) }}</span>
+            <span v-if="!currentRepay(card)" class="text-[11px] font-medium text-muted-foreground">（还没填金额）</span>
           </span>
           <!-- 还款日精确到**具体日期**（年-月-日）：用户 2026-11-16「还款日期需要精确到具体日期，
                方便用户安排还款」。两段各不许在中间折行（`whitespace-nowrap`），窄卡片上放不下时
@@ -164,10 +166,8 @@
             :data-card-pay="card.id"
             @click="pay(card)"
           >标记已还</button>
+          <button class="btn-secondary !h-8 !px-3 !text-[11px]" :data-card-charge="card.id" @click="openCharge(card)">刷卡</button>
           <button class="btn-secondary !h-8 !px-3 !text-[11px]" :data-card-installment="card.id" @click="openInstallment(card)">分期还款</button>
-          <button class="btn-secondary !h-8 !px-3 !text-[11px]" :data-card-set-amount="card.id" @click="openAmount(card)">
-            {{ card.current?.amount_cents ? '改本期金额' : '填本期金额' }}
-          </button>
           <!-- 次要操作收进抽屉：点「⋯ 更多」打开，点页面任意其他地方收起
                （用户 2026-10-24：不再用鼠标悬停展开）。抽屉**向上**展开：按钮贴在卡片底部，
                往下弹会被视口底边/底部标签栏挡住，「撤销已还」挪进来后手机上一度点不到
@@ -192,6 +192,9 @@
                 :data-card-unpay="card.id"
                 @click="drawerOpen = null; unpay(card)"
               >撤销已还</button>
+              <button class="btn-secondary !h-8 !justify-start !px-3 !text-[11px]" :data-card-set-amount="card.id" @click="drawerOpen = null; openAmount(card)">
+                {{ card.current?.amount_cents ? '改本期金额' : '填本期金额' }}
+              </button>
               <button class="btn-secondary !h-8 !justify-start !px-3 !text-[11px]" :data-card-schedule="card.id" @click="openSchedule(card)">还款计划</button>
               <button class="btn-secondary !h-8 !justify-start !px-3 !text-[11px]" :data-card-edit="card.id" @click="openEdit(card)">编辑</button>
               <button class="btn-ghost !h-8 !justify-start !px-3 !text-[11px] text-rose-500" :data-card-delete="card.id" @click="askDelete(card)">删除</button>
@@ -225,6 +228,9 @@
         <button class="btn-primary flex-1" :disabled="busyId !== null" data-amount-save @click="saveAmount">保存</button>
       </div>
     </Modal>
+
+    <CardChargeDialog v-model="chargeOpen" :card="chargeCard" @saved="onChargeSaved" />
+    <CreditCardBillDialog v-model="billOpen" @changed="load" />
 
     <!-- 分期还款估算（用户 2026-11-11）：选期数、填已还期数 → 剩余期数/剩余本金/手续费 -->
     <Modal v-model="installmentOpen" size="md" :title="`分期还款${installmentCard ? ' · ' + installmentCard.bank : ''}`">
@@ -357,6 +363,8 @@ import Modal from './Modal.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import CardEditorDialog from './CardEditorDialog.vue'
 import CardScheduleDialog from './CardScheduleDialog.vue'
+import CardChargeDialog from './CardChargeDialog.vue'
+import CreditCardBillDialog from './CreditCardBillDialog.vue'
 import ContextMenu from './ContextMenu.vue'
 import {
   deleteCard, getCards, payCardStatement, saveCardStatement, unpayCardStatement, updateCard,
@@ -391,6 +399,9 @@ const cards = ref<CreditCard[]>([])
 const loading = ref(false)
 const busyId = ref<number | null>(null)
 const message = ref('')
+const billOpen = ref(false)
+const chargeOpen = ref(false)
+const chargeCard = ref<CreditCard | null>(null)
 const messageId = ref<number | null>(null)
 const ok = ref(true)
 
@@ -554,6 +565,18 @@ function isOverdue(card: CreditCard) {
   return new Date(cur.due_date).getTime() < new Date(new Date().toDateString()).getTime()
 }
 
+function openCharge(card: CreditCard) {
+  drawerOpen.value = null
+  chargeCard.value = card
+  chargeOpen.value = true
+}
+async function onChargeSaved(result: { bucket: string }) {
+  const card = chargeCard.value
+  chargeOpen.value = false
+  await load()
+  if (card) notify(card.id, result.bucket === 'next' ? '已记入下次账单' : '已记入本期还款')
+  emit('changed')
+}
 function notify(id: number, text: string, success = true) {
   messageId.value = id
   message.value = text
@@ -622,11 +645,14 @@ async function saveAmount() {
   }
 }
 
+function currentRepay(card: CreditCard): number {
+  return (card.current?.amount_cents || 0) + (card.current_charges_cents || 0)
+}
 async function pay(card: CreditCard) {
   if (!card.current?.period) return
   busyId.value = card.id
   try {
-    await payCardStatement(card.id, card.current.period, card.current.amount_cents || 0)
+    await payCardStatement(card.id, card.current.period, currentRepay(card))
     await load()
     notify(card.id, '已标记这一期还清（完成记录里也留了一笔）')
     emit('changed')

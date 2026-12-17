@@ -107,6 +107,32 @@ type CardStatement struct {
 	DeletedAt *time.Time `gorm:"index" json:"-"`
 }
 
+// CardCharge 是信用卡的一笔「刷卡」记录（消费）。用户 2026-12-17：
+// 「标记已还后边增加刷卡按钮，点开后填刷卡金额、刷卡备注；账单日当天计入本期，
+// 账单日次日计入下次账单金额；新建卡片旁边加账单按钮看刷卡明细」。
+//
+// 归属账单期在记账时按「今天的日期相对当前账单期的账单日」算好存下来：
+//
+//	· 今天 ≤ 当前账单期的账单日 → 本期；
+//	· 今天 > 当前账单期的账单日（账单日次日及以后）→ 下一期。
+//
+// 与卡片/账单期一样，这里用 SyncUID 做双机同步的稳定标识。
+type CardCharge struct {
+	ID      uint   `gorm:"primarykey" json:"id"`
+	SyncUID string `gorm:"size:40;index" json:"-"`
+	UserID  uint   `gorm:"not null;index" json:"-"`
+	CardID  uint   `gorm:"not null;index" json:"card_id"`
+
+	ChargeDate time.Time `gorm:"not null" json:"charge_date"`         // 刷卡日期（当天 0 点）
+	Period     string    `gorm:"size:7;not null;index" json:"period"` // 归属账单期 YYYY-MM
+	Amount     int64     `json:"amount_cents"`
+	Note       string    `gorm:"type:text" json:"note"`
+
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	DeletedAt *time.Time `gorm:"index" json:"-"`
+}
+
 // CardSummary 是「下一步」摘要：下一次账单日/还款日、倒计时、免息期、提前提醒日。
 type CardSummary struct {
 	StatementDate   string `json:"statement_date"`
@@ -129,6 +155,8 @@ type CardDTO struct {
 	// LastPaid：最近一次「已还款」的那一期。当期已经推进到下一期之后，卡片上仍要能看到
 	// 「本期已还 ¥x」并提供「撤销已还」——否则点了还款就没法撤销了。
 	LastPaid *CardStatementDTO `json:"last_paid,omitempty"`
+	// CurrentCharges：本期账单期里已记的「刷卡」合计（计入本期还款，见 CardCharge）。
+	CurrentCharges int64 `json:"current_charges_cents"`
 }
 
 // CardStatementDTO 是账单期 + 它属于哪张卡（排期列表里要显示卡名）。

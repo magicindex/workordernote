@@ -348,6 +348,12 @@ func buildCardDTO(db *gorm.DB, card Card, now time.Time) (CardDTO, error) {
 			CardID: card.ID, UserID: card.UserID, Period: period, StatementDate: statement, DueDate: due,
 		}}
 	}
+	// 本期已记的「刷卡」合计（计入本期还款，见 card_charge.go）。
+	if dto.Current != nil {
+		if charged, cerr := cardChargesForPeriod(db, card.UserID, card.ID, dto.Current.Period); cerr == nil {
+			dto.CurrentCharges = charged
+		}
+	}
 	// 倒计时/日期跟着**当前这一期**走：还过款之后要指向下一期。原来 cardSummary 算的是
 	// 「下一个还款日号」，刚还完 10-19 也还显示 10-19，用户看到的「倒计时没跳到下一周期」
 	// 就是这个（同时也会让排序把已还的卡排在前面）。

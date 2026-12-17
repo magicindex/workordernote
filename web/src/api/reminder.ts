@@ -573,6 +573,8 @@ export interface CreditCard {
   current: CardStatement | null
   /** 最近一次已还款的那一期：当期推进到下一期后，卡片仍要能显示并撤销它 */
   last_paid?: CardStatement | null
+  /** 本期账单期已记的刷卡合计（计入本期还款，见 CardCharge） */
+  current_charges_cents?: number
   unpaid_total_cents: number
   unpaid_count: number
   /** 开了分期才有：总期数 / 已还期数 / 本金 / 手工费率（百分数，0 = 官方默认） */
@@ -622,6 +624,61 @@ export type CardInput = {
 export const getCards = (listId?: number) =>
   request.get('/api/reminder/cards' + (listId ? `?list_id=${listId}` : ''))
 export const createCard = (data: CardInput) => request.post('/api/reminder/cards', data)
+/** 刷卡记账：金额（分）+ 备注；归属账单期由服务端按今天相对当前账单期账单日计算。 */
+export type CardChargeInput = { amount_cents: number; note: string }
+export interface CardChargeCreated {
+  id: number
+  card_id: number
+  amount_cents: number
+  note: string
+  charge_date: string
+  period: string
+  statement_date: string
+  due_date: string
+  bucket: 'current' | 'next' | 'other'
+}
+export const createCardCharge = (cardId: number, data: CardChargeInput) =>
+  request.post(`/api/reminder/cards/${cardId}/charges`, data)
+export const deleteCardCharge = (cardId: number, chargeId: number) =>
+  request.delete(`/api/reminder/cards/${cardId}/charges/${chargeId}`)
+export interface CardChargeView {
+  id: number
+  date: string
+  amount_cents: number
+  note: string
+  period: string
+  bucket: 'current' | 'next' | 'other'
+  running_cents: number
+  created_at?: string
+}
+/** 「账单」弹窗里一张卡的财务汇总 + 刷卡明细。 */
+export interface CardBill {
+  card_id: number
+  bank: string
+  name: string
+  tail: string
+  color: string
+  statement_day: number
+  due_day: number
+  limit_cents: number
+  current_period: string
+  current_statement_date: string
+  current_due_date: string
+  current_statement_cents: number
+  current_charges_cents: number
+  current_repay_cents: number
+  next_period: string
+  next_statement_date: string
+  next_due_date: string
+  next_statement_cents: number
+  next_charges_cents: number
+  next_repay_cents: number
+  used_cents: number
+  available_cents: number
+  total_charges_cents: number
+  charges: CardChargeView[]
+}
+export const getCardsBill = () => request.get('/api/reminder/cards/bill')
 export const updateCard = (id: number, data: CardInput) => request.patch(`/api/reminder/cards/${id}`, data)
 export const deleteCard = (id: number) => request.delete(`/api/reminder/cards/${id}`)
 

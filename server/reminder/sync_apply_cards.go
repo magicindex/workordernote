@@ -237,3 +237,79 @@ func applySyncCardStatements(tx *gorm.DB, snap syncSnapshot, users map[string]da
 func periodKey(cardID uint, period string) string {
 	return strconv.FormatUint(uint64(cardID), 10) + "|" + period
 }
+
+// applySyncCardCharges 落对端的刷卡记录：按 UID 对应，缺了按卡创建，
+// 内容不同且对端版本更新才覆盖。与账单期同一套规则。
+func applySyncCardCharges(tx *gorm.DB, snap syncSnapshot, users map[string]database.User, cardIDs map[string]uint, myInstance string, stats *syncApplyStats) error {
+	var locals []CardCharge
+	if err := tx.Find(&locals).Error; err != nil {
+		return err
+	}
+	byUID := make(map[string]*CardCharge, len(locals))
+	for i := range locals {
+		if locals[i].SyncUID != "" {
+			byUID[locals[i].SyncUID] = &locals[i]
+		}
+	}
+	for _, incoming := range snap.CardCharges {
+		owner, ok := users[incoming.Owner]
+		if !ok {
+			markUnmapped(stats, incoming.Owner)
+			continue
+		}
+		cardID, ok := cardIDs[incoming.CardUID]
+		if !ok || cardID == 0 {
+			stats.Skipped++
+			continue
+		}
+		existing := byUID[incoming.UID]
+		if existing == nil {
+			if incoming.Deleted {
+				continue
+			}
+			row := CardCharge{
+				SyncUID: incoming.UID, UserID: owner.ID, CardID: cardID,
+				ChargeDate: incoming.ChargeDate, Period: incoming.Period,
+				Amount: incoming.Amount, Note: incoming.Note,
+				CreatedAt: incoming.CreatedAt, UpdatedAt: incoming.UpdatedAt,
+			}
+			if err := tx.Create(&row).Error; err != nil {
+				return err
+			}
+			stats.CardChargesCreated++
+			stats.AffectedUsers = append(stats.AffectedUsers, owner.ID)
+			continue
+		}
+		if existing.CardID == cardID && existing.ChargeDate.Equal(incoming.ChargeDate) &&
+			existing.Period == incoming.Period && existing.Amount == incoming.Amount && existing.Note == incoming.Note {
+			if incomingWins(existing.UpdatedAt, incoming.UpdatedAt, snap.InstanceID, myInstance) {
+				if err := tx.Model(&CardCharge{}).Where("id = ?", existing.ID).
+					UpdateColumn("updated_at", incoming.UpdatedAt).Error; err != nil {
+					return err
+				}
+			}
+			stats.Skipped++
+			continue
+		}
+		if !incomingWins(existing.UpdatedAt, incoming.UpdatedAt, snap.InstanceID, myInstance) {
+			stats.Skipped++
+			continue
+		}
+		updates := map[string]interface{}{
+			"card_id": cardID, "charge_date": incoming.ChargeDate, "period": incoming.Period,
+			"amount": incoming.Amount, "note": incoming.Note, "updated_at": incoming.UpdatedAt,
+		}
+		if incoming.Deleted {
+			updates["deleted_at"] = incoming.UpdatedAt
+			stats.CardChargesDeleted++
+		} else {
+			updates["deleted_at"] = nil
+			stats.CardChargesUpdated++
+		}
+		if err := tx.Model(&CardCharge{}).Where("id = ?", existing.ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		stats.AffectedUsers = append(stats.AffectedUsers, existing.UserID)
+	}
+	return nil
+}

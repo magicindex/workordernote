@@ -25,6 +25,7 @@ type syncSnapshot struct {
 	Cards          []syncCard          `json:"cards"`
 	Reminders      []syncReminder      `json:"reminders"`
 	CardStatements []syncCardStatement `json:"card_statements"`
+	CardCharges    []syncCardCharge    `json:"card_charges"`
 	Completions    []syncCompletion    `json:"completions"`
 
 	// 课程表、个人偏好与系统设置（用户 2026-10-19：除密码外全部同步）。
@@ -151,6 +152,20 @@ type syncCardStatement struct {
 	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
+// syncCardCharge 是一笔信用卡刷卡记录（用户 2026-12-17）。
+type syncCardCharge struct {
+	UID        string    `json:"uid"`
+	Owner      string    `json:"owner"`
+	CardUID    string    `json:"card_uid"`
+	ChargeDate time.Time `json:"charge_date"`
+	Period     string    `json:"period"`
+	Amount     int64     `json:"amount_cents"`
+	Note       string    `json:"note"`
+	Deleted    bool      `json:"deleted"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 // syncUser 只用于「对端有哪些账号、本机能配上几个」的展示与跳过统计。
 // 同步不会在对端创建账号：账号带密码、角色与飞牛绑定关系，自动造一个空壳
 // 账号既解释不清也无法登录，反而让人以为数据丢了。
@@ -267,6 +282,9 @@ type syncApplyStats struct {
 	CardStatementsCreated int      `json:"card_statements_created"`
 	CardStatementsUpdated int      `json:"card_statements_updated"`
 	CardStatementsDeleted int      `json:"card_statements_deleted"`
+	CardChargesCreated    int      `json:"card_charges_created"`
+	CardChargesUpdated    int      `json:"card_charges_updated"`
+	CardChargesDeleted    int      `json:"card_charges_deleted"`
 	TimetablesCreated     int      `json:"timetables_created"`
 	TimetablesUpdated     int      `json:"timetables_updated"`
 	TimetablesDeleted     int      `json:"timetables_deleted"`
@@ -297,6 +315,9 @@ func (s *syncApplyStats) add(other syncApplyStats) {
 	s.CardStatementsCreated += other.CardStatementsCreated
 	s.CardStatementsUpdated += other.CardStatementsUpdated
 	s.CardStatementsDeleted += other.CardStatementsDeleted
+	s.CardChargesCreated += other.CardChargesCreated
+	s.CardChargesUpdated += other.CardChargesUpdated
+	s.CardChargesDeleted += other.CardChargesDeleted
 	s.TimetablesCreated += other.TimetablesCreated
 	s.TimetablesUpdated += other.TimetablesUpdated
 	s.TimetablesDeleted += other.TimetablesDeleted

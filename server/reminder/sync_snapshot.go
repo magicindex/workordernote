@@ -116,6 +116,19 @@ func buildSyncSnapshot(db *gorm.DB) (syncSnapshot, error) {
 		})
 	}
 
+	var charges []CardCharge
+	if err := db.Find(&charges).Error; err != nil {
+		return snap, err
+	}
+	snap.CardCharges = make([]syncCardCharge, 0, len(charges))
+	for _, ch := range charges {
+		snap.CardCharges = append(snap.CardCharges, syncCardCharge{
+			UID: ch.SyncUID, Owner: users[ch.UserID], CardUID: cardUID[ch.CardID],
+			ChargeDate: ch.ChargeDate, Period: ch.Period, Amount: ch.Amount, Note: ch.Note,
+			Deleted: ch.DeletedAt != nil, CreatedAt: ch.CreatedAt, UpdatedAt: ch.UpdatedAt,
+		})
+	}
+
 	var reminders []Reminder
 	if err := db.Find(&reminders).Error; err != nil {
 		return snap, err

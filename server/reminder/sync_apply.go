@@ -61,6 +61,9 @@ func applySyncSnapshot(db *gorm.DB, snap syncSnapshot) (syncApplyStats, error) {
 		if err := applySyncCardStatements(tx, snap, users, cardID, settings.InstanceID, &stats); err != nil {
 			return err
 		}
+		if err := applySyncCardCharges(tx, snap, users, cardID, settings.InstanceID, &stats); err != nil {
+			return err
+		}
 		if err := applySyncCompletions(tx, snap, users, reminderID, &stats); err != nil {
 			return err
 		}

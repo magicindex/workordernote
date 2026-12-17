@@ -20,6 +20,10 @@ import (
 func registerCardRoutes(group *gin.RouterGroup, db *gorm.DB) {
 	group.GET("/cards", handleListCards(db))
 	group.POST("/cards", handleCreateCard(db))
+	// 刷卡记账 / 账单汇总（放在 /cards/:id 之前，避免 bill 被当成 id）
+	group.GET("/cards/bill", handleCardsBill(db))
+	group.POST("/cards/:id/charges", handleCreateCardCharge(db))
+	group.DELETE("/cards/:id/charges/:chargeID", handleDeleteCardCharge(db))
 	// 信用卡页头部那条时间卡片的数据：**账单已出、当期未还**的卡（含逾期）
 	group.GET("/cards/billing", handleBillingCards(db))
 	// 0.13.x 的老路径保留一个版本：升级瞬间浏览器可能还揣着旧前端，
