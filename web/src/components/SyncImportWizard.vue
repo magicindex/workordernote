@@ -18,7 +18,8 @@
       <div class="grid gap-3 sm:grid-cols-2">
         <label class="block">
           <span class="text-xs font-bold text-foreground">老设备的地址</span>
-          <input v-model="peerURL" class="input-field mt-1.5 !py-2" placeholder="http://192.168.3.201:8906" data-import-peer />
+          <input v-model="peerURL" class="input-field mt-1.5 !py-2" :placeholder="peerPlaceholder" data-import-peer />
+          <span class="mt-1 block text-[11px] leading-4 text-muted-foreground" data-import-peer-hint>{{ peerHint }}</span>
         </label>
         <label class="block">
           <span class="text-xs font-bold text-foreground">同步令牌</span>
@@ -132,8 +133,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { previewSyncImport, runSyncImport, type SyncProfiles } from '../api/reminder'
+import { useAuthStore } from '../stores/auth'
+import { localSyncBasePath, normalizeSyncPeerUrl } from '../utils/sync-peer'
+
+const authStore = useAuthStore()
+const localBasePath = localSyncBasePath()
+const peerPlaceholder = computed(() =>
+  normalizeSyncPeerUrl('192.168.3.200', localBasePath, authStore.servicePort || '') || '192.168.3.200')
+const peerHint = computed(() => {
+  const port = authStore.servicePort ? `端口 ${authStore.servicePort}` : '端口'
+  const path = localBasePath && localBasePath !== '/' ? `、本机同样的路径 ${localBasePath}` : ''
+  return `只填服务器 IP 即可，连接时自动补上${port}${path}；对端路径不同或直连版时填完整地址。`
+})
 
 const emit = defineEmits<{ (e: 'imported'): void }>()
 
@@ -171,6 +184,7 @@ async function connect() {
   }
   busy.value = true
   try {
+    peerURL.value = normalizeSyncPeerUrl(peerURL.value, localBasePath, authStore.servicePort || '')
     const res = await previewSyncImport({ peer_url: peerURL.value.trim(), token: token.value.trim() })
     profiles.value = res.data?.data || null
     // 默认勾选「本机还没有」的账号——那正是新设备最需要搬过来的

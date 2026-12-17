@@ -50,11 +50,11 @@
             data-sync-peer-url
             inputmode="url"
             class="input-field !py-2 mt-1.5 font-mono text-xs"
-            placeholder="http://192.168.3.201:8906"
+            :placeholder="peerPlaceholder"
             :disabled="busy || !syncOn"
           />
-          <span class="mt-1 block text-[11px] leading-4 text-muted-foreground">
-            对端「工作序记」的访问地址（含端口）；不写 http:// 时会自动补上。
+          <span class="mt-1 block text-[11px] leading-4 text-muted-foreground" data-sync-peer-hint>
+            {{ peerHint }}
           </span>
         </label>
 
@@ -181,7 +181,11 @@ import {
   testSyncPeer,
 } from '../api/sync'
 import type { SyncApplyStats, SyncDirection, SyncResult, SyncSettings, SyncTestResult } from '../api/sync'
+import { useAuthStore } from '../stores/auth'
+import { localSyncBasePath, normalizeSyncPeerUrl } from '../utils/sync-peer'
 
+const authStore = useAuthStore()
+const localBasePath = localSyncBasePath()
 const settings = ref<SyncSettings | null>(null)
 const loading = ref(true)
 const saving = ref(false)
@@ -218,6 +222,13 @@ function asList(value?: string[] | null): string[] {
 }
 
 const syncOn = computed(() => form.direction !== 'off')
+const peerPlaceholder = computed(() =>
+  normalizeSyncPeerUrl('192.168.3.200', localBasePath, authStore.servicePort || '') || '192.168.3.200')
+const peerHint = computed(() => {
+  const port = authStore.servicePort ? `端口 ${authStore.servicePort}` : '端口'
+  const path = localBasePath && localBasePath !== '/' ? `、本机同样的路径 ${localBasePath}` : ''
+  return `只填服务器 IP 即可（例如 192.168.3.200），保存时自动补上${port}${path}。对端路径不同或直连版时，请填完整地址；不写 http:// 会自动补上。`
+})
 const busy = computed(() => saving.value || testing.value || syncing.value)
 const dirty = computed(() => {
   const current = settings.value
@@ -333,6 +344,8 @@ async function save() {
   errorMsg.value = ''
   notice.value = ''
   try {
+    // 只填了 IP/主机时，补上端口与本机同样的 /app/... 路径；填了完整路径则保留。
+    form.peer_url = normalizeSyncPeerUrl(form.peer_url, localBasePath, authStore.servicePort || '')
     const res = await saveSyncSettings({
       direction: form.direction,
       peer_url: form.peer_url,
