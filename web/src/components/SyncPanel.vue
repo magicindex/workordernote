@@ -222,12 +222,17 @@ function asList(value?: string[] | null): string[] {
 }
 
 const syncOn = computed(() => form.direction !== 'off')
-const peerPlaceholder = computed(() =>
-  normalizeSyncPeerUrl('192.168.3.200', localBasePath, authStore.servicePort || '') || '192.168.3.200')
+const peerPlaceholder = computed(() => {
+  const port = authStore.servicePort || '8907'
+  const base = localBasePath && localBasePath !== '/' ? localBasePath : ''
+  return `http://192.168.3.200:${port}${base}`
+})
 const peerHint = computed(() => {
-  const port = authStore.servicePort ? `端口 ${authStore.servicePort}` : '端口'
-  const path = localBasePath && localBasePath !== '/' ? `、本机同样的路径 ${localBasePath}` : ''
-  return `只填服务器 IP 即可（例如 192.168.3.200），保存时自动补上${port}${path}。对端路径不同或直连版时，请填完整地址；不写 http:// 会自动补上。`
+  const path = localBasePath && localBasePath !== '/' ? `本机同样的路径 ${localBasePath}` : ''
+  const lead = path
+    ? `只填「IP:端口」时会自动补上${path}；`
+    : '只填「IP:端口」即可（本机是直连版，没有 /app 路径）；'
+  return `${lead}端口不会自动补（端口可能变化，请按对端实际端口填写）；路径也可以手动填写，填了就按你填的；不写 http:// 会自动补上。`
 })
 const busy = computed(() => saving.value || testing.value || syncing.value)
 const dirty = computed(() => {
@@ -345,7 +350,7 @@ async function save() {
   notice.value = ''
   try {
     // 只填了 IP/主机时，补上端口与本机同样的 /app/... 路径；填了完整路径则保留。
-    form.peer_url = normalizeSyncPeerUrl(form.peer_url, localBasePath, authStore.servicePort || '')
+    form.peer_url = normalizeSyncPeerUrl(form.peer_url, localBasePath)
     const res = await saveSyncSettings({
       direction: form.direction,
       peer_url: form.peer_url,
