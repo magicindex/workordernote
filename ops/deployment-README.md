@@ -363,6 +363,12 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
   `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
   应用中心桌面打开并绑定飞牛账号。
+- **0.52.2 信用卡刷卡记账/账单并部署 201（2026-12-17 19:4x）**：用户要求信用卡「刷卡」（金额/备注；账单日当天计入本期还款、次日计入下次账单金额）、「账单」弹窗（额度记账/当前与下次还款/刷卡明细财务台账，第一行卡片+汇总、第二行缩进明细）、本期金额移进更多、手动银行显示；并强调「表格符合财务记账」。
+  · 源码 `6b35d85`，tag `v0.52.2`（推到 origin 与 GitHub）；镜像 `ghcr.io/magicindex/workordernote:0.52.2`（manifest `sha256:c9eda632af1a89bc66338d0fbb36f676e4a9833e80f65fe7e00469f1e6cbb53b`）；Gitea Release **v0.52.2（id 313）** 7 资产：<http://192.168.3.200:3000/cyberzero/WorkOrderNote/releases/tag/v0.52.2>；商店包 `com.cyberzero.workordernote_0.52.2_amd64.fpk`（1,055,634 B，sha256 `1f7e786ec4c9e279f6a86d93834e31514452f45bb208e58b61a17aefb1f055bf`）。
+  · 新增/调整：后端 `CardCharge`（刷卡记录，归属账单期，随同步；`GET /cards/bill`、`POST/DELETE /cards/:id/charges`）；`CardDTO.current_charges_cents`；卡面/标记已还包含本期刷卡；账单弹窗；「本期金额」进「更多」；手动银行在卡面显示银行名；补记/同步地址说明/手动银行随本版。
+  · 201 部署：停应用 → 备份 `data.bak-pre0522-20261217-194442.tgz`（45.2M）→ appcenter uninstall → install-fpk 0.52.2 → 停应用/恢复 `${TRIM_PKGVAR}/data`（817:810）→ stop/start；`/api/version` = `0.52.2 / 6b35d85`；应用中心 running；11 张卡、账号、AI/同步设置保留。**安装后 appcenter 已自动启动应用，恢复数据后须再 stop/start 一次**，避免运行中的服务持有旧数据库句柄。
+  · 200：SSH 密码当前被拒（`Permission denied`，不是应用登录密码）；仍 0.52.1；新包已在 Gitea Release。升级 200 需拿回 SSH 密码后 `docker save` 201 的 0.52.2 镜像 → scp → 200 `docker load`，再 `install-fpk`（避开 GHCR 拉取挂住），并恢复数据（946:941）。200 仍 0.52.1 时同步可继续，但刷卡记录字段会被忽略，升级 0.52.2 后才会同步。
+  · 同步：升级后发现 201/200 的对端地址与令牌又回到旧值（201 为根地址、令牌 `df3684…`；200 为 201 前缀、令牌 `3afbb9…`），已重新统一为 201→`http://192.168.3.200:8907/app/com-cyberzero-workordernote-main`、200→`http://192.168.3.201:8907/app/com-cyberzero-workordernote-main`，令牌统一为 `df3684…`；201/200 手动同步均 `ok`（201 拉取新增 36/更新 7，推送更新 5；200 拉取/推送 0；郭朋飞仍仅 200 有、被跳过）。之后设置保持，未被同步覆盖。
 - **0.52.1 思考控制合并并部署（2026-12-07 16:4x）**：用户同意「面板合并成 关/简洁/详细 一行、
   后台保留开启思考+思考度」。源码 `33908d0`，tag `v0.52.1`；镜像
   `ghcr.io/magicindex/workordernote:0.52.1`（manifest
