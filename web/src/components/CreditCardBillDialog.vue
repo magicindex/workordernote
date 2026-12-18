@@ -8,15 +8,35 @@
     <div v-else class="space-y-4" data-card-bill>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-[11px] text-muted-foreground">
-          共 {{ bills.length }} 张卡 · 当前应还合计 ¥{{ formatCents(sumCurrent) }} · 下次应还合计 ¥{{ formatCents(sumNext) }}
+          共 {{ bills.length }} 张卡 · 当前应还合计 ¥{{ formatCents(sumCurrent) }} · 下次应还合计 ¥{{ formatCents(sumNext) }} · 范围内刷卡合计 ¥{{ formatCents(sumFiltered) }}
         </p>
-        <button
-          type="button"
-          class="btn-secondary !h-8 !px-3 !text-[11px]"
-          :disabled="!bills.length"
-          data-card-bill-print
-          @click="printBill(null)"
-        >打印账单</button>
+        <div class="flex flex-wrap items-center gap-1.5" data-bill-range>
+          <span class="text-[11px] text-muted-foreground">日期</span>
+          <input
+            v-model="rangeStart"
+            type="date"
+            class="input-field !h-8 !w-[8.5rem] !py-1 text-[11px]"
+            :max="rangeEnd || undefined"
+            data-bill-range-start
+          />
+          <span class="text-[11px] text-muted-foreground">~</span>
+          <input
+            v-model="rangeEnd"
+            type="date"
+            class="input-field !h-8 !w-[8.5rem] !py-1 text-[11px]"
+            :min="rangeStart || undefined"
+            data-bill-range-end
+          />
+          <button type="button" class="btn-secondary !h-8 !px-2.5 !text-[11px]" data-bill-range-this-month @click="setThisMonth">本月</button>
+          <button type="button" class="btn-secondary !h-8 !px-2.5 !text-[11px]" data-bill-range-all @click="clearRange">全部</button>
+          <button
+            type="button"
+            class="btn-secondary !h-8 !px-3 !text-[11px]"
+            :disabled="!bills.length"
+            data-card-bill-print
+            @click="printBill(null)"
+          >打印账单</button>
+        </div>
       </div>
       <p v-if="!bills.length" class="py-6 text-center text-sm text-muted-foreground">还没有卡片</p>
       <section
@@ -103,7 +123,7 @@
 
         <!-- 第二行：缩进的消费明细（财务台账口径：日期 / 摘要 / 账单期 / 消费金额 / 累计消费 + 合计） -->
         <div class="mt-3 ml-3 sm:ml-4">
-          <p class="mb-1 text-[11px] font-bold text-muted-foreground">刷卡明细（{{ bill.charges.length }} 笔）</p>
+          <p class="mb-1 text-[11px] font-bold text-muted-foreground">刷卡明细（{{ billRows(bill).length }} 笔）</p>
           <div class="overflow-x-auto">
             <table class="w-full border-collapse text-[12px] tabular-nums" data-card-bill-table>
               <thead>
@@ -117,7 +137,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="c in bill.charges" :key="c.id" class="border-b border-border/50">
+                <tr v-for="c in billRows(bill)" :key="c.id" class="border-b border-border/50">
                   <td class="whitespace-nowrap py-1.5 pr-2">{{ c.date }}</td>
                   <td class="py-1.5 pr-2">{{ c.note || '—' }}</td>
                   <td class="whitespace-nowrap py-1.5 pr-2">
@@ -129,15 +149,15 @@
                     <button type="button" class="text-[11px] text-muted-foreground underline-offset-2 hover:text-rose-500 hover:underline" @click="askRemove(bill.card_id, c)">删除</button>
                   </td>
                 </tr>
-                <tr v-if="!bill.charges.length">
-                  <td colspan="6" class="py-3 text-center text-[11px] text-muted-foreground">还没有刷卡记录</td>
+                <tr v-if="!billRows(bill).length">
+                  <td colspan="6" class="py-3 text-center text-[11px] text-muted-foreground">{{ rangeLabel === '全部日期' ? '还没有刷卡记录' : '所选日期范围内没有刷卡记录' }}</td>
                 </tr>
               </tbody>
               <tfoot>
                 <tr class="border-t-2 border-border font-bold">
                   <td colspan="3" class="py-1.5 pr-2">合计</td>
-                  <td class="whitespace-nowrap py-1.5 pr-2 text-right">¥{{ formatCents(bill.total_charges_cents) }}</td>
-                  <td class="whitespace-nowrap py-1.5 pr-2 text-right">¥{{ formatCents(bill.total_charges_cents) }}</td>
+                  <td class="whitespace-nowrap py-1.5 pr-2 text-right">¥{{ formatCents(billTotal(bill)) }}</td>
+                  <td class="whitespace-nowrap py-1.5 pr-2 text-right">¥{{ formatCents(billTotal(bill)) }}</td>
                   <td></td>
                 </tr>
               </tfoot>
@@ -166,11 +186,11 @@
         <div class="bill-print-head">
           <div>
             <h1>信用卡账单</h1>
-            <p class="meta">工作序记 · 刷卡额度记账 · {{ printScope }}</p>
+            <p class="meta">工作序记 · 刷卡额度记账 · {{ printScope }} · 账单范围 {{ rangeLabel }}</p>
           </div>
           <div class="bill-print-head-right">
             <p>打印时间：{{ printTime || '—' }}</p>
-            <p>当前应还合计 ¥{{ formatCents(printSumCurrent) }} · 下次应还合计 ¥{{ formatCents(printSumNext) }} · 刷卡合计 ¥{{ formatCents(printSumCharges) }}</p>
+            <p>当前应还合计 ¥{{ formatCents(printSumCurrent) }} · 下次应还合计 ¥{{ formatCents(printSumNext) }} · 范围内刷卡合计 ¥{{ formatCents(printSumCharges) }}</p>
           </div>
         </div>
         <section v-for="bill in printBills" :key="`print-${bill.card_id}`" class="bill-print-card">
@@ -209,7 +229,7 @@
               </div>
             </div>
           </div>
-          <div class="bill-print-detail-title">刷卡明细（{{ bill.charges.length }} 笔）</div>
+          <div class="bill-print-detail-title">刷卡明细（{{ billRows(bill).length }} 笔）</div>
           <table>
             <thead>
               <tr>
@@ -221,22 +241,22 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="c in bill.charges" :key="`print-c-${c.id}`">
+              <tr v-for="c in billRows(bill)" :key="`print-c-${c.id}`">
                 <td class="col-time">{{ c.date }}</td>
                 <td>{{ c.note || '—' }}</td>
                 <td class="col-tight">{{ periodLabel(c) }}</td>
                 <td class="col-num">¥{{ formatCents(c.amount_cents) }}</td>
                 <td class="col-num">¥{{ formatCents(c.running_cents) }}</td>
               </tr>
-              <tr v-if="!bill.charges.length">
-                <td colspan="5" class="bill-print-empty">还没有刷卡记录</td>
+              <tr v-if="!billRows(bill).length">
+                <td colspan="5" class="bill-print-empty">{{ rangeLabel === '全部日期' ? '还没有刷卡记录' : '所选日期范围内没有刷卡记录' }}</td>
               </tr>
             </tbody>
             <tfoot>
               <tr>
                 <td colspan="3" class="bill-print-total-label">合计</td>
-                <td class="col-num">¥{{ formatCents(bill.total_charges_cents) }}</td>
-                <td class="col-num">¥{{ formatCents(bill.total_charges_cents) }}</td>
+                <td class="col-num">¥{{ formatCents(billTotal(bill)) }}</td>
+                <td class="col-num">¥{{ formatCents(billTotal(bill)) }}</td>
               </tr>
             </tfoot>
           </table>
@@ -265,6 +285,54 @@ const emit = defineEmits<{
 }>()
 
 const bills = ref<CardBill[]>([])
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const rangeStart = ref('')
+const rangeEnd = ref('')
+const monthStart = ref('')
+const monthEnd = ref('')
+const sumFiltered = computed(() => bills.value.reduce((sum, b) => sum + billTotal(b), 0))
+const rangeLabel = computed(() => {
+  const s = rangeStart.value
+  const e = rangeEnd.value
+  if (!s && !e) return '全部日期'
+  if (!s) return `至 ${e}`
+  if (!e) return `${s} 起`
+  if (s === monthStart.value && e === monthEnd.value) return `本月（${s} ~ ${e}）`
+  return `${s} ~ ${e}`
+})
+function setThisMonth() {
+  const d = new Date()
+  const y = d.getFullYear()
+  const m = d.getMonth()
+  const start = `${y}-${pad2(m + 1)}-01`
+  const end = `${y}-${pad2(m + 1)}-${pad2(new Date(y, m + 1, 0).getDate())}`
+  monthStart.value = start
+  monthEnd.value = end
+  rangeStart.value = start
+  rangeEnd.value = end
+}
+function clearRange() {
+  rangeStart.value = ''
+  rangeEnd.value = ''
+}
+function inRange(date: string): boolean {
+  const s = rangeStart.value
+  const e = rangeEnd.value
+  return (!s || date >= s) && (!e || date <= e)
+}
+/** 当前日期范围内的刷卡行；「累计消费」在范围内从 0 重新累加，「合计」也按范围。 */
+function billRows(bill: CardBill) {
+  let run = 0
+  return bill.charges
+    .filter((c) => inRange(c.date))
+    .map((c) => {
+      run += c.amount_cents
+      return { ...c, running_cents: run }
+    })
+}
+function billTotal(bill: CardBill): number {
+  return billRows(bill).reduce((sum, c) => sum + c.amount_cents, 0)
+}
 const loading = ref(false)
 const error = ref('')
 const removeConfirmOpen = ref(false)
@@ -279,7 +347,7 @@ const printBills = computed(() =>
   printCardID.value === null ? bills.value : bills.value.filter((b) => b.card_id === printCardID.value))
 const printSumCurrent = computed(() => printBills.value.reduce((s, b) => s + b.current_repay_cents, 0))
 const printSumNext = computed(() => printBills.value.reduce((s, b) => s + b.next_repay_cents, 0))
-const printSumCharges = computed(() => printBills.value.reduce((s, b) => s + b.total_charges_cents, 0))
+const printSumCharges = computed(() => printBills.value.reduce((s, b) => s + billTotal(b), 0))
 const printScope = computed(() => {
   if (printCardID.value === null) return `全部 ${bills.value.length} 张卡`
   const b = bills.value.find((x) => x.card_id === printCardID.value)
@@ -289,6 +357,7 @@ const printScope = computed(() => {
 watch(() => props.modelValue, (open) => {
   if (open) {
     printCardID.value = null
+    setThisMonth()
     void load()
   }
 })
