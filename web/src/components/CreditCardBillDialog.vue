@@ -8,7 +8,7 @@
     <div v-else class="space-y-4" data-card-bill>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-[11px] text-muted-foreground">
-          共 {{ bills.length }} 张卡 · 当前应还合计 ¥{{ formatCents(sumCurrent) }} · 下次应还合计 ¥{{ formatCents(sumNext) }} · 范围内刷卡合计 ¥{{ formatCents(sumFiltered) }}
+          共 {{ visibleBills.length }} 张卡 · 当前应还合计 ¥{{ formatCents(sumCurrent) }} · 下次应还合计 ¥{{ formatCents(sumNext) }} · 范围内刷卡合计 ¥{{ formatCents(sumFiltered) }}
         </p>
         <div class="flex flex-wrap items-center gap-1.5" data-bill-range>
           <span class="text-[11px] text-muted-foreground">日期</span>
@@ -31,16 +31,27 @@
           <button type="button" class="btn-secondary !h-8 !px-2.5 !text-[11px]" data-bill-range-all @click="clearRange">全部</button>
           <button
             type="button"
+            class="!h-8 !px-2.5 !text-[11px]"
+            :class="hideZero ? 'btn-primary' : 'btn-secondary'"
+            :title="hideZero ? '已隐藏：本期/下次应还和已用都为 0，且当前日期范围内没有刷卡记录的卡片' : '显示所有卡片'"
+            data-bill-hide-zero
+            @click="hideZero = !hideZero"
+          >{{ hideZero ? '已隐藏0记录' : '隐藏0记录' }}</button>
+          <button
+            type="button"
             class="btn-secondary !h-8 !px-3 !text-[11px]"
-            :disabled="!bills.length"
+            :disabled="!visibleBills.length"
             data-card-bill-print
             @click="printBill(null)"
           >打印账单</button>
         </div>
       </div>
       <p v-if="!bills.length" class="py-6 text-center text-sm text-muted-foreground">还没有卡片</p>
+      <p v-else-if="!visibleBills.length" class="py-6 text-center text-sm text-muted-foreground" data-bill-empty>
+        当前筛选下没有记录（可关闭「隐藏0记录」或切换「全部」日期查看）
+      </p>
       <section
-        v-for="bill in bills"
+        v-for="bill in visibleBills"
         :key="bill.card_id"
         class="rounded-2xl border border-border p-3 sm:p-4"
         :data-card-bill-item="bill.card_id"
@@ -290,7 +301,10 @@ const rangeStart = ref('')
 const rangeEnd = ref('')
 const monthStart = ref('')
 const monthEnd = ref('')
-const sumFiltered = computed(() => bills.value.reduce((sum, b) => sum + billTotal(b), 0))
+// 隐藏0记录（默认开）：该卡本期/下次应还、已用都为 0 且当前日期范围没有刷卡记录时隐藏。
+const hideZero = ref(true)
+const visibleBills = computed(() => bills.value.filter((b) => !hideZero.value || billHasRecords(b)))
+const sumFiltered = computed(() => visibleBills.value.reduce((sum, b) => sum + billTotal(b), 0))
 const rangeLabel = computed(() => {
   const s = rangeStart.value
   const e = rangeEnd.value
@@ -333,6 +347,9 @@ function billRows(bill: CardBill) {
 function billTotal(bill: CardBill): number {
   return billRows(bill).reduce((sum, c) => sum + c.amount_cents, 0)
 }
+function billHasRecords(bill: CardBill): boolean {
+  return bill.used_cents > 0 || billRows(bill).length > 0
+}
 const loading = ref(false)
 const error = ref('')
 const removeConfirmOpen = ref(false)
@@ -341,15 +358,15 @@ const removeCardID = ref(0)
 const removing = ref(false)
 const printCardID = ref<number | null>(null)
 const printTime = ref('')
-const sumCurrent = computed(() => bills.value.reduce((s, b) => s + b.current_repay_cents, 0))
-const sumNext = computed(() => bills.value.reduce((s, b) => s + b.next_repay_cents, 0))
+const sumCurrent = computed(() => visibleBills.value.reduce((s, b) => s + b.current_repay_cents, 0))
+const sumNext = computed(() => visibleBills.value.reduce((s, b) => s + b.next_repay_cents, 0))
 const printBills = computed(() =>
-  printCardID.value === null ? bills.value : bills.value.filter((b) => b.card_id === printCardID.value))
+  printCardID.value === null ? visibleBills.value : visibleBills.value.filter((b) => b.card_id === printCardID.value))
 const printSumCurrent = computed(() => printBills.value.reduce((s, b) => s + b.current_repay_cents, 0))
 const printSumNext = computed(() => printBills.value.reduce((s, b) => s + b.next_repay_cents, 0))
 const printSumCharges = computed(() => printBills.value.reduce((s, b) => s + billTotal(b), 0))
 const printScope = computed(() => {
-  if (printCardID.value === null) return `全部 ${bills.value.length} 张卡`
+  if (printCardID.value === null) return `全部 ${visibleBills.value.length} 张卡`
   const b = bills.value.find((x) => x.card_id === printCardID.value)
   return b ? `单卡 · ${b.bank || ''}${b.name || ''}${b.tail ? ' 尾号 ' + b.tail : ''}` : '单卡'
 })
