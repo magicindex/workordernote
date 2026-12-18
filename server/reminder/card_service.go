@@ -426,15 +426,38 @@ func parsePeriodDates(card Card, period string) (time.Time, time.Time, error) {
 	return statement, due, nil
 }
 
-// payStatement 标记某一期已还：写 paid_at/paid_amount，并把这一期对应的
-// 「还款日」提醒标记完成（进完成记录，之后按月滚动到下一期）。
-func payStatement(db *gorm.DB, userID uint, card Card, period string, amount int64, now time.Time) (CardStatement, error) {
-	row, err := upsertStatement(db, userID, card, period, amount, 0, "")
+// ensureStatement 确保某一期的账单行存在；已存在时**不改**账单金额 / 最低还款 / 备注 /
+// 日期——还款金额（用户实际还了多少，可为 0）不等于账单应还金额，还款不能覆盖应还。
+func ensureStatement(db *gorm.DB, userID uint, card Card, period string) (CardStatement, error) {
+	var row CardStatement
+	statement, due, err := parsePeriodDates(card, period)
 	if err != nil {
 		return row, err
 	}
-	if amount <= 0 {
-		amount = row.Amount
+	err = db.Where("user_id = ? AND card_id = ? AND period = ?", userID, card.ID, period).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		row = CardStatement{
+			UserID: userID, CardID: card.ID, Period: period,
+			StatementDate: statement, DueDate: due,
+		}
+		if err := db.Create(&row).Error; err != nil {
+			return row, err
+		}
+		return row, nil
+	}
+	return row, err
+}
+
+// payStatement 记录某一期的「还款」：paid_at + 实际还款金额 paid_amount（可为 0，也可小于应还），
+// 并把这一期对应的「还款日」提醒标记完成（进完成记录，之后按月滚动到下一期）。
+// 账单的应还金额保持原样（见 ensureStatement）；撤销还款后「本期应还」也不会被改错。
+func payStatement(db *gorm.DB, userID uint, card Card, period string, amount int64, now time.Time) (CardStatement, error) {
+	if amount < 0 {
+		return CardStatement{}, errors.New("还款金额不能为负数")
+	}
+	row, err := ensureStatement(db, userID, card, period)
+	if err != nil {
+		return row, err
 	}
 	err = db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&CardStatement{}).Where("id = ?", row.ID).

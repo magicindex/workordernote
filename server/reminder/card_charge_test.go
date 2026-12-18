@@ -91,3 +91,50 @@ func TestBuildCardBillsChargeBuckets(t *testing.T) {
 		t.Fatalf("明细应按日期累计 500→3000：%+v", b1.Charges)
 	}
 }
+
+// 还款金额可为 0 / 部分还款：写 paid_amount，但不改账单的应还金额；撤销后应还仍在。
+func TestPayStatementZeroAndPartial(t *testing.T) {
+	db, err := database.InitDB(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	if err := database.AutoMigrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	user := seedUser(t, db, "repay", "admin")
+	bucket, err := ensureCardBucket(db, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, loc)
+	card := Card{UserID: user.ID, ListID: bucket.ID, Name: "还款卡", StatementDay: 1, DueDay: 20, Position: 1}
+	if err := db.Create(&card).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := upsertStatement(db, user.ID, card, "2026-12", 123456, 0, "账单"); err != nil {
+		t.Fatal(err)
+	}
+	// 还 0 元
+	row, err := payStatement(db, user.ID, card, "2026-12", 0, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.PaidAt == nil || row.PaidAmount != 0 || row.Amount != 123456 {
+		t.Fatalf("还 0 应记 paid_at/paid_amount=0 且保留应还 123456：%+v", row)
+	}
+	// 部分还款 500 元
+	row, err = payStatement(db, user.ID, card, "2026-12", 50000, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.PaidAmount != 50000 || row.Amount != 123456 {
+		t.Fatalf("部分还款应记 50000 且保留应还：%+v", row)
+	}
+	if _, err := payStatement(db, user.ID, card, "2026-12", -1, now); err == nil {
+		t.Fatal("负数还款应报错")
+	}
+}

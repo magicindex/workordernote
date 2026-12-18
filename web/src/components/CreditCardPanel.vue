@@ -126,7 +126,7 @@
           >分期 第 {{ installmentBadge(card)!.current }}/{{ installmentBadge(card)!.total }} 期</span>
           <span v-if="card.current?.paid_at" class="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400" data-card-paid>
             <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><path d="m5 13 4 4L19 7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            已还 ¥{{ formatCents(card.current.paid_amount_cents || card.current.amount_cents) }}
+            已还 ¥{{ formatCents(card.current.paid_amount_cents) }}
             <span v-if="card.current.paid_at" class="text-muted-foreground">· {{ card.current.paid_at.slice(0, 10) }}</span>
           </span>
           <span v-else class="text-foreground" data-card-amount>
@@ -150,7 +150,7 @@
             data-card-paid
           >
             <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><path d="m5 13 4 4L19 7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            {{ card.last_paid.period }} 已还 ¥{{ formatCents(card.last_paid.paid_amount_cents || card.last_paid.amount_cents) }}
+            {{ card.last_paid.period }} 已还 ¥{{ formatCents(card.last_paid.paid_amount_cents) }}
           </span>
           <span v-if="card.unpaid_count > 1" class="rounded-full bg-amber-500/12 px-2 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-400" data-card-unpaid>
             另有 {{ card.unpaid_count - 1 }} 期未还 · 合计 ¥{{ formatCents(card.unpaid_total_cents) }}
@@ -164,10 +164,9 @@
             class="btn-primary !h-8 !px-3 !text-[11px]"
             :disabled="busyId === card.id"
             :data-card-pay="card.id"
-            @click="pay(card)"
-          >标记已还</button>
+            @click="openRepay(card)"
+          >还款</button>
           <button class="btn-secondary !h-8 !px-3 !text-[11px]" :data-card-charge="card.id" @click="openCharge(card)">刷卡</button>
-          <button class="btn-secondary !h-8 !px-3 !text-[11px]" :data-card-installment="card.id" @click="openInstallment(card)">分期还款</button>
           <!-- 次要操作收进抽屉：点「⋯ 更多」打开，点页面任意其他地方收起
                （用户 2026-10-24：不再用鼠标悬停展开）。抽屉**向上**展开：按钮贴在卡片底部，
                往下弹会被视口底边/底部标签栏挡住，「撤销已还」挪进来后手机上一度点不到
@@ -230,102 +229,8 @@
     </Modal>
 
     <CardChargeDialog v-model="chargeOpen" :card="chargeCard" @saved="onChargeSaved" />
+    <CardRepayDialog v-model="repayOpen" :card="repayCard" @saved="onRepaySaved" />
     <CreditCardBillDialog v-model="billOpen" @changed="load" />
-
-    <!-- 分期还款估算（用户 2026-11-11）：选期数、填已还期数 → 剩余期数/剩余本金/手续费 -->
-    <Modal v-model="installmentOpen" size="md" :title="`分期还款${installmentCard ? ' · ' + installmentCard.bank : ''}`">
-      <div class="space-y-3">
-        <p class="rounded-xl bg-muted/60 px-3 py-2 text-[11px] font-semibold text-muted-foreground" data-installment-rule>
-          {{ installmentRule.name }}
-          <span :class="installmentRule.verified ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'">
-            {{ installmentRule.verified ? '官网费率' : '通用参考（未收录）' }}
-          </span>
-          <span v-if="installmentRule.note" class="font-normal"> · {{ installmentRule.note }}</span>
-        </p>
-
-        <label class="block">
-          <span class="text-xs font-bold text-foreground">分期本金（元）</span>
-          <input v-model="installmentPrincipalYuan" class="input-field mt-1.5 !py-2" inputmode="decimal" data-installment-principal />
-        </label>
-
-        <div class="grid grid-cols-2 gap-3">
-          <label class="block">
-            <span class="text-xs font-bold text-foreground">分期期数</span>
-            <select v-model.number="installmentPeriods" class="input-field mt-1.5 !py-2" data-installment-periods>
-              <option v-for="p in installmentPeriodOptions" :key="p" :value="p">{{ p }} 期</option>
-            </select>
-          </label>
-          <label class="block">
-            <span class="text-xs font-bold text-foreground">已还期数</span>
-            <input
-              v-model.number="installmentPaid"
-              type="number" min="0" :max="installmentPeriods"
-              class="input-field mt-1.5 !py-2"
-              data-installment-paid
-            />
-          </label>
-        </div>
-
-        <!-- 每期费率（用户 2026-11-13）：默认用银行官方口径，留空就走官方；填了按填的算。 -->
-        <label class="block">
-          <span class="flex items-center justify-between gap-2 text-xs font-bold text-foreground">
-            每期费率（%）
-            <span class="text-[11px] font-medium text-muted-foreground" data-installment-official>
-              官方 {{ officialRateText }}<template v-if="installmentRateInput"> · 已手工修改</template>
-            </span>
-          </span>
-          <input
-            v-model="installmentRateInput"
-            class="input-field mt-1.5 !py-2"
-            inputmode="decimal"
-            :placeholder="officialRateText"
-            data-installment-rate
-          />
-          <span class="mt-1 block text-[11px] font-medium text-muted-foreground">
-            留空＝用官方渠道费率；填了就按手工费率算（例如 0.62 表示每期 0.62%）。
-          </span>
-        </label>
-
-        <div class="rounded-xl border border-border/70 bg-surface px-3 py-2.5 text-[12px] font-semibold" data-installment-result>
-          <p class="flex items-baseline gap-2">
-            <span class="text-muted-foreground">剩余</span>
-            <b class="font-display text-2xl text-brand-600 dark:text-brand-300" data-installment-remaining>{{ installmentEstimate.remaining }}</b>
-            <span class="text-muted-foreground">期 · 剩余本金 ¥{{ formatCents(installmentEstimate.remainingPrincipal.min) }}</span>
-          </p>
-          <div class="mt-2 space-y-1 text-[11px] font-medium text-muted-foreground">
-            <p>每期手续费 <b class="text-foreground">¥{{ formatCents(installmentEstimate.perPeriodFee.min) }}<template v-if="installmentEstimate.perPeriodFee.max !== installmentEstimate.perPeriodFee.min">–{{ formatCents(installmentEstimate.perPeriodFee.max) }}</template></b>
-              <span>（每期费率 {{ fmtRate(installmentEstimate.perPeriodRate) }}）</span></p>
-            <p>全部手续费 <b class="text-foreground">¥{{ formatCents(installmentEstimate.totalFee.min) }}<template v-if="installmentEstimate.totalFee.max !== installmentEstimate.totalFee.min">–{{ formatCents(installmentEstimate.totalFee.max) }}</template></b>
-              <span v-if="installmentEstimate.upfront">（一次性收取）</span>
-              <span v-else>（分期收取）</span></p>
-            <p>剩余未出 <b class="text-foreground">¥{{ formatCents(installmentEstimate.remainingFee.min) }}<template v-if="installmentEstimate.remainingFee.max !== installmentEstimate.remainingFee.min">–{{ formatCents(installmentEstimate.remainingFee.max) }}</template></b></p>
-          </div>
-          <p class="mt-2 text-[11px] font-medium text-muted-foreground">提前结清：{{ installmentEstimate.earlyNote }}</p>
-          <p v-if="installmentEstimate.warning" class="mt-1 text-[11px] font-bold text-amber-600 dark:text-amber-400" data-installment-warning>{{ installmentEstimate.warning }}</p>
-        </div>
-
-        <p class="text-[11px] font-medium text-muted-foreground">
-          费率来自银行公开口径，实际以当期账单为准。
-          <a v-if="installmentRule.source" :href="installmentRule.source" target="_blank" rel="noopener" class="underline">查看来源</a>
-        </p>
-        <div class="flex flex-wrap justify-end gap-2">
-          <button
-            v-if="installmentCard && installmentCard.installment_periods > 0"
-            class="btn-secondary !text-rose-500"
-            :disabled="busyId !== null"
-            data-installment-clear
-            @click="clearInstallment"
-          >取消分期</button>
-          <button class="btn-secondary" @click="installmentOpen = false">关闭</button>
-          <button
-            class="btn-primary"
-            :disabled="busyId !== null || !(parseYuanToCents(installmentPrincipalYuan) > 0)"
-            data-installment-save
-            @click="saveInstallment"
-          >保存到卡片</button>
-        </div>
-      </div>
-    </Modal>
 
     <CardEditorDialog
       v-model="editorOpen"
@@ -364,19 +269,17 @@ import ConfirmDialog from './ConfirmDialog.vue'
 import CardEditorDialog from './CardEditorDialog.vue'
 import CardScheduleDialog from './CardScheduleDialog.vue'
 import CardChargeDialog from './CardChargeDialog.vue'
+import CardRepayDialog from './CardRepayDialog.vue'
 import CreditCardBillDialog from './CreditCardBillDialog.vue'
 import ContextMenu from './ContextMenu.vue'
 import {
-  deleteCard, getCards, payCardStatement, saveCardStatement, unpayCardStatement, updateCard,
+  deleteCard, getCards, saveCardStatement, unpayCardStatement,
   type CreditCard, type ReminderList,
 } from '../api/reminder'
 import { bankFaceLabelOf, bankLogoOf } from '../utils/banks'
 import { daysFromToday, faceAlpha, urgencyOf, type FaceOptions } from '../utils/card-urgency'
 import { useThemeStore } from '../stores/theme'
 import { cardTail, daysUntil, formatCardDate, formatCardDateFull, formatCents, graceDays, nextDayOccurrence, parseYuanToCents } from '../utils/card'
-import {
-  estimateInstallment, findInstallmentRule, type InstallmentEstimate, type RateRange,
-} from '../data/card-installment-rules'
 
 const theme = useThemeStore()
 /**
@@ -401,7 +304,9 @@ const busyId = ref<number | null>(null)
 const message = ref('')
 const billOpen = ref(false)
 const chargeOpen = ref(false)
+const repayOpen = ref(false)
 const chargeCard = ref<CreditCard | null>(null)
+const repayCard = ref<CreditCard | null>(null)
 const messageId = ref<number | null>(null)
 const ok = ref(true)
 
@@ -417,113 +322,12 @@ const scheduleCard = ref<CreditCard | null>(null)
 const deleteOpen = ref(false)
 const deleteTarget = ref<CreditCard | null>(null)
 
-// 分期还款估算（用户 2026-11-11）：输入已还期数，算出剩余期数/剩余本金/手续费。
-// 规则来自 data/card-installment-rules.ts，按卡片上的银行名匹配；没收录的银行走通用参考。
-const installmentOpen = ref(false)
-const installmentCard = ref<CreditCard | null>(null)
-const installmentPeriods = ref(12)
-const installmentPaid = ref(0)
-const installmentPrincipalYuan = ref('')
-
-// 手工改过的每期费率（百分数字符串，空 = 用官方渠道费率）
-const installmentRateInput = ref('')
-
-const installmentRule = computed(() => findInstallmentRule(installmentCard.value?.bank || ''))
-// 银行表里没有的期数（比如从对端同步来的老计划）也要能列出来，否则 select 对不上值
-const installmentPeriodOptions = computed(() => {
-  const list = [...installmentRule.value.periods]
-  if (!list.includes(installmentPeriods.value)) list.push(installmentPeriods.value)
-  return list.sort((a, b) => a - b)
-})
-/** 官方渠道费率文案（按当前期数）：给输入框做 placeholder / 说明。 */
-const officialRateText = computed(() => {
-  const raw = installmentRule.value.perPeriod[installmentPeriods.value]
-  if (raw === undefined) return '未收录'
-  const fmt = (v: number) => `${(v * 100).toFixed(2)}%`
-  return Array.isArray(raw) ? `${fmt(raw[0])}–${fmt(raw[1])}` : fmt(raw as number)
-})
-/** 输入框里填了有效百分数就用它，否则退回官方费率。 */
-const installmentOverrideRate = computed<number | null>(() => {
-  const text = installmentRateInput.value.trim()
-  if (!text) return null
-  const value = Number(text)
-  return Number.isFinite(value) && value > 0 ? value / 100 : null
-})
-const installmentEstimate = computed<InstallmentEstimate>(() => {
-  const cents = parseYuanToCents(installmentPrincipalYuan.value)
-  return estimateInstallment(
-    installmentRule.value, cents, installmentPeriods.value, installmentPaid.value, installmentOverrideRate.value,
-  )
-})
-function fmtRate(range: RateRange | null) {
-  if (!range) return '—'
-  const pct = (v: number) => `${(v * 100).toFixed(2)}%`
-  return range.min === range.max ? pct(range.min) : `${pct(range.min)}–${pct(range.max)}`
-}
-function openInstallment(card: CreditCard) {
-  installmentCard.value = card
-  const rule = findInstallmentRule(card.bank)
-  const hasPlan = Number(card.installment_periods || 0) > 0
-  // 已有分期计划：按卡上保存的期数/已还/本金/手工费率回填
-  installmentPeriods.value = hasPlan
-    ? Number(card.installment_periods)
-    : (rule.periods.includes(12) ? 12 : rule.periods[0])
-  installmentPaid.value = hasPlan ? Number(card.installment_paid || 0) : 0
-  installmentPrincipalYuan.value = Number(card.installment_principal_cents || 0) > 0
-    ? (Number(card.installment_principal_cents) / 100).toFixed(2)
-    : (card.current?.amount_cents ? (card.current.amount_cents / 100).toFixed(2) : '')
-  installmentRateInput.value = Number(card.installment_rate || 0) > 0 ? String(card.installment_rate) : ''
-  installmentOpen.value = true
-}
-
 /** 卡面的分期进度：没分期、或已还清（已还 ≥ 总期数）都返回 null（不显示期数）。 */
 function installmentBadge(card: CreditCard) {
   const total = Number(card.installment_periods || 0)
   const paid = Number(card.installment_paid || 0)
   if (total <= 0 || paid >= total) return null
   return { current: paid + 1, total }
-}
-
-/** 把弹窗里的分期计划存到卡片上（卡面据此显示「第几期」）。 */
-async function saveInstallment() {
-  const card = installmentCard.value
-  if (!card) return
-  busyId.value = card.id
-  try {
-    await updateCard(card.id, {
-      installment_periods: installmentPeriods.value,
-      installment_paid: installmentPaid.value,
-      installment_principal_cents: parseYuanToCents(installmentPrincipalYuan.value),
-      // 存百分数：0 = 用官方渠道费率；非 0 = 用户手工改过的费率
-      installment_rate: installmentOverrideRate.value ? Number((installmentOverrideRate.value * 100).toFixed(4)) : 0,
-    })
-    installmentOpen.value = false
-    await load()
-    notify(card.id, '分期计划已保存，卡面会显示当前第几期')
-    emit('changed')
-  } catch (err: any) {
-    notify(card.id, err.response?.data?.message || '保存分期失败', false)
-  } finally {
-    busyId.value = null
-  }
-}
-
-/** 取消分期：期数清零，已还/本金/手工费率一起清掉。 */
-async function clearInstallment() {
-  const card = installmentCard.value
-  if (!card) return
-  busyId.value = card.id
-  try {
-    await updateCard(card.id, { installment_periods: 0 })
-    installmentOpen.value = false
-    await load()
-    notify(card.id, '已取消分期')
-    emit('changed')
-  } catch (err: any) {
-    notify(card.id, err.response?.data?.message || '取消失败', false)
-  } finally {
-    busyId.value = null
-  }
 }
 
 function cardTitle(card: CreditCard) {
@@ -648,19 +452,17 @@ async function saveAmount() {
 function currentRepay(card: CreditCard): number {
   return (card.current?.amount_cents || 0) + (card.current_charges_cents || 0)
 }
-async function pay(card: CreditCard) {
+function openRepay(card: CreditCard) {
   if (!card.current?.period) return
-  busyId.value = card.id
-  try {
-    await payCardStatement(card.id, card.current.period, currentRepay(card))
-    await load()
-    notify(card.id, '已标记这一期还清（完成记录里也留了一笔）')
-    emit('changed')
-  } catch (err: any) {
-    notify(card.id, err.response?.data?.message || '操作失败', false)
-  } finally {
-    busyId.value = null
-  }
+  repayCard.value = card
+  repayOpen.value = true
+}
+async function onRepaySaved(result: { kind: string; message: string }) {
+  const card = repayCard.value
+  repayOpen.value = false
+  await load()
+  if (card) notify(card.id, result.message)
+  emit('changed')
 }
 
 async function unpay(card: CreditCard) {
