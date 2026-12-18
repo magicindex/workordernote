@@ -6,6 +6,18 @@
     </div>
     <p v-else-if="error" class="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive" data-card-bill-error>{{ error }}</p>
     <div v-else class="space-y-4" data-card-bill>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-[11px] text-muted-foreground">
+          共 {{ bills.length }} 张卡 · 当前应还合计 ¥{{ formatCents(sumCurrent) }} · 下次应还合计 ¥{{ formatCents(sumNext) }}
+        </p>
+        <button
+          type="button"
+          class="btn-secondary !h-8 !px-3 !text-[11px]"
+          :disabled="!bills.length"
+          data-card-bill-print
+          @click="printBill(null)"
+        >打印账单</button>
+      </div>
       <p v-if="!bills.length" class="py-6 text-center text-sm text-muted-foreground">还没有卡片</p>
       <section
         v-for="bill in bills"
@@ -26,6 +38,12 @@
                 <span v-if="bill.tail" class="font-mono text-[11px] font-medium text-muted-foreground">尾号 {{ bill.tail }}</span>
               </p>
               <p class="text-[11px] text-muted-foreground">账单日 每月 {{ bill.statement_day }} 号 · 还款日 每月 {{ bill.due_day }} 号</p>
+              <button
+                type="button"
+                class="mt-0.5 text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                data-card-bill-print-card
+                @click="printBill(bill.card_id)"
+              >打印此卡</button>
             </div>
           </div>
           <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] sm:grid-cols-4">
@@ -135,12 +153,93 @@
       @confirm="confirmRemove"
     />
   </Modal>
+
+  <!-- 打印用：屏幕上隐藏（全局 #print-root），@media print 时只显示它；
+       与「已完成记录 / 日历 / 还款计划」共用同一套 #print-root + .print-doc 机制。 -->
+  <Teleport to="body">
+    <div v-if="modelValue && bills.length" id="print-root">
+      <div class="print-doc size-medium print-bill">
+        <div class="bill-print-head">
+          <div>
+            <h1>信用卡账单</h1>
+            <p class="meta">工作序记 · 刷卡额度记账 · {{ printScope }}</p>
+          </div>
+          <div class="bill-print-head-right">
+            <p>打印时间：{{ printTime || '—' }}</p>
+            <p>当前应还合计 ¥{{ formatCents(printSumCurrent) }} · 下次应还合计 ¥{{ formatCents(printSumNext) }} · 刷卡合计 ¥{{ formatCents(printSumCharges) }}</p>
+          </div>
+        </div>
+        <section v-for="bill in printBills" :key="`print-${bill.card_id}`" class="bill-print-card">
+          <div class="bill-print-card-head">
+            <div>
+              <div class="bill-print-name">
+                {{ bill.name || bill.bank || '信用卡' }}
+                <span v-if="bill.tail" class="bill-print-tail">尾号 {{ bill.tail }}</span>
+              </div>
+              <div class="bill-print-bank">{{ bill.bank || '' }} · 账单日 每月 {{ bill.statement_day }} 号 · 还款日 每月 {{ bill.due_day }} 号</div>
+            </div>
+            <div class="bill-print-stats">
+              <div><span>信用额度</span><b>¥{{ formatCents(bill.limit_cents) }}</b></div>
+              <div><span>本期刷卡</span><b>¥{{ formatCents(bill.current_charges_cents) }}</b></div>
+              <div><span>下次刷卡</span><b>¥{{ formatCents(bill.next_charges_cents) }}</b></div>
+              <div><span>已用 / 可用</span><b>¥{{ formatCents(bill.used_cents) }} / ¥{{ formatCents(bill.available_cents) }}</b></div>
+            </div>
+          </div>
+          <div class="bill-print-repay">
+            <div>
+              <div class="bill-print-repay-title">当前账单还款</div>
+              <div class="bill-print-repay-dates">{{ bill.current_period }} · 账单日 {{ bill.current_statement_date }} · 还款日 {{ bill.current_due_date }}</div>
+              <div class="bill-print-repay-calc">账单 ¥{{ formatCents(bill.current_statement_cents) }} + 本期刷卡 ¥{{ formatCents(bill.current_charges_cents) }} = <b>¥{{ formatCents(bill.current_repay_cents) }}</b></div>
+            </div>
+            <div>
+              <div class="bill-print-repay-title">下次账单还款</div>
+              <div class="bill-print-repay-dates">{{ bill.next_period }} · 账单日 {{ bill.next_statement_date }} · 还款日 {{ bill.next_due_date }}</div>
+              <div class="bill-print-repay-calc">下次账单 ¥{{ formatCents(bill.next_statement_cents) }} + 下期刷卡 ¥{{ formatCents(bill.next_charges_cents) }} = <b>¥{{ formatCents(bill.next_repay_cents) }}</b></div>
+            </div>
+          </div>
+          <div class="bill-print-detail-title">刷卡明细（{{ bill.charges.length }} 笔）</div>
+          <table>
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>摘要</th>
+                <th>账单期</th>
+                <th class="col-num">消费金额</th>
+                <th class="col-num">累计消费</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in bill.charges" :key="`print-c-${c.id}`">
+                <td class="col-time">{{ c.date }}</td>
+                <td>{{ c.note || '—' }}</td>
+                <td class="col-tight">{{ periodLabel(c) }}</td>
+                <td class="col-num">¥{{ formatCents(c.amount_cents) }}</td>
+                <td class="col-num">¥{{ formatCents(c.running_cents) }}</td>
+              </tr>
+              <tr v-if="!bill.charges.length">
+                <td colspan="5" class="bill-print-empty">还没有刷卡记录</td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="3" class="bill-print-total-label">合计</td>
+                <td class="col-num">¥{{ formatCents(bill.total_charges_cents) }}</td>
+                <td class="col-num">¥{{ formatCents(bill.total_charges_cents) }}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </section>
+      </div>
+    </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
 // 信用卡「账单」弹窗（用户 2026-12-17）：每张卡一行卡片信息 + 额度/还款汇总，
 // 下面缩进刷卡明细；表格按财务台账口径：日期/摘要/账单期/消费金额/累计消费 + 合计。
-import { ref, watch } from 'vue'
+// 打印（用户 2026-12-18）：可打印全部卡片或单张卡；复用全局 #print-root + .print-doc
+// 机制（style.css 的 @media print 只显示 #print-root），打印版单独排版，白底黑字 A4。
+import { computed, nextTick, ref, watch } from 'vue'
 import Modal from './Modal.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { deleteCardCharge, getCardsBill, type CardBill, type CardChargeView } from '../api/reminder'
@@ -160,14 +259,32 @@ const removeConfirmOpen = ref(false)
 const removeTarget = ref<CardChargeView | null>(null)
 const removeCardID = ref(0)
 const removing = ref(false)
+const printCardID = ref<number | null>(null)
+const printTime = ref('')
+const sumCurrent = computed(() => bills.value.reduce((s, b) => s + b.current_repay_cents, 0))
+const sumNext = computed(() => bills.value.reduce((s, b) => s + b.next_repay_cents, 0))
+const printBills = computed(() =>
+  printCardID.value === null ? bills.value : bills.value.filter((b) => b.card_id === printCardID.value))
+const printSumCurrent = computed(() => printBills.value.reduce((s, b) => s + b.current_repay_cents, 0))
+const printSumNext = computed(() => printBills.value.reduce((s, b) => s + b.next_repay_cents, 0))
+const printSumCharges = computed(() => printBills.value.reduce((s, b) => s + b.total_charges_cents, 0))
+const printScope = computed(() => {
+  if (printCardID.value === null) return `全部 ${bills.value.length} 张卡`
+  const b = bills.value.find((x) => x.card_id === printCardID.value)
+  return b ? `单卡 · ${b.bank || ''}${b.name || ''}${b.tail ? ' 尾号 ' + b.tail : ''}` : '单卡'
+})
 
 watch(() => props.modelValue, (open) => {
-  if (open) void load()
+  if (open) {
+    printCardID.value = null
+    void load()
+  }
 })
 
 async function load() {
   loading.value = true
   error.value = ''
+  printTime.value = new Date().toLocaleString('zh-CN', { hour12: false })
   try {
     const res = await getCardsBill()
     if (res.data?.code === 0) {
@@ -184,6 +301,19 @@ async function load() {
 
 function close() {
   emit('update:modelValue', false)
+}
+
+async function printBill(cardID: number | null) {
+  printCardID.value = cardID
+  printTime.value = new Date().toLocaleString('zh-CN', { hour12: false })
+  const style = document.createElement('style')
+  style.id = 'print-page-rule'
+  style.textContent = '@page { size: A4 portrait; margin: 12mm; }'
+  document.head.appendChild(style)
+  await nextTick()
+  await new Promise((r) => requestAnimationFrame(() => r(null)))
+  window.print()
+  style.remove()
 }
 
 function periodLabel(c: CardChargeView): string {
@@ -218,3 +348,50 @@ async function confirmRemove() {
   }
 }
 </script>
+
+<style>
+/* 信用卡账单打印版（#print-root 里的 .print-bill，与全局 .print-doc 搭配） */
+.print-bill { font-size: 12px; }
+.print-bill .bill-print-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #9ca3af;
+}
+.print-bill .bill-print-head h1 { margin: 0; font-size: 18px; }
+.print-bill .bill-print-head .meta { margin: 2px 0 0; }
+.print-bill .bill-print-head-right { text-align: right; font-size: 11px; color: #4b5563; line-height: 1.5; }
+.print-bill .bill-print-card {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid #9ca3af;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.print-bill .bill-print-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.print-bill .bill-print-name { font-size: 14px; font-weight: 800; }
+.print-bill .bill-print-tail { margin-left: 4px; font-size: 11px; font-weight: 500; color: #4b5563; }
+.print-bill .bill-print-bank { margin-top: 2px; font-size: 11px; color: #4b5563; }
+.print-bill .bill-print-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px 12px;
+  font-size: 11px;
+  text-align: right;
+}
+.print-bill .bill-print-stats span { display: block; color: #6b7280; }
+.print-bill .bill-print-stats b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.print-bill .bill-print-repay { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.print-bill .bill-print-repay > div { padding: 6px 8px; border: 1px solid #d1d5db; background: #f9fafb; }
+.print-bill .bill-print-repay-title { font-weight: 800; }
+.print-bill .bill-print-repay-dates { margin: 2px 0; font-size: 11px; color: #4b5563; }
+.print-bill .bill-print-repay-calc { font-variant-numeric: tabular-nums; }
+.print-bill .bill-print-detail-title { margin: 8px 0 3px; font-size: 11px; font-weight: 700; }
+.print-bill table { margin-top: 2px; }
+.print-bill tfoot td { font-weight: 800; border-top: 2px solid #6b7280 !important; }
+.print-bill .bill-print-empty { padding: 6px 0; text-align: center; color: #6b7280; }
+.print-bill .bill-print-total-label { text-align: left; }
+</style>
