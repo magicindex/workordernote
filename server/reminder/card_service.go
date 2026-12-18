@@ -367,15 +367,23 @@ func buildCardDTO(db *gorm.DB, card Card, now time.Time) (CardDTO, error) {
 			dto.Summary.AdvanceDate = due.AddDate(0, 0, -card.AdvanceDays).Format("2006-01-02")
 		}
 	}
-	if err := db.Model(&CardStatement{}).
-		Where("user_id = ? AND card_id = ? AND deleted_at IS NULL AND paid_at IS NULL", card.UserID, card.ID).
-		Select("COALESCE(SUM(amount), 0)").Scan(&dto.UnpaidTotal).Error; err != nil {
+	// 待还合计 = 当期应还 + 更早未还各期应还；每期应还按 cardDueCents（账单金额优先、
+	// 否则刷卡合计）。更晚的期（未来账单）不算「未还」；当期永远算 1 期。
+	if dto.Current != nil {
+		dto.UnpaidTotal = cardDueCents(db, card.UserID, card.ID, dto.Current.Period, dto.Current.Amount)
+		dto.UnpaidCount = 1
+	}
+	var unpaidRows []CardStatement
+	if err := db.Where("user_id = ? AND card_id = ? AND deleted_at IS NULL AND paid_at IS NULL", card.UserID, card.ID).
+		Find(&unpaidRows).Error; err != nil {
 		return dto, err
 	}
-	if err := db.Model(&CardStatement{}).
-		Where("user_id = ? AND card_id = ? AND deleted_at IS NULL AND paid_at IS NULL", card.UserID, card.ID).
-		Count(&dto.UnpaidCount).Error; err != nil {
-		return dto, err
+	for _, u := range unpaidRows {
+		if dto.Current != nil && u.Period >= dto.Current.Period {
+			continue
+		}
+		dto.UnpaidTotal += cardDueCents(db, card.UserID, card.ID, u.Period, u.Amount)
+		dto.UnpaidCount++
 	}
 	// 最近一次已还款的那一期（卡片上显示「本期已还 + 撤销已还」用）
 	var lastPaid CardStatement
@@ -386,6 +394,18 @@ func buildCardDTO(db *gorm.DB, card Card, now time.Time) (CardDTO, error) {
 		return dto, err
 	}
 	return dto, nil
+}
+
+// cardDueCents 是某一期的应还：手填的账单金额（>0）优先——它是银行的账单总额、
+// 可能已经包含本期刷卡；没填才用该期「刷卡」合计。避免「账单金额 + 本期刷卡」重复计算。
+func cardDueCents(db *gorm.DB, userID, cardID uint, period string, manual int64) int64 {
+	if manual > 0 {
+		return manual
+	}
+	if total, err := cardChargesForPeriod(db, userID, cardID, period); err == nil {
+		return total
+	}
+	return 0
 }
 
 // upsertStatement 记下某一期的金额（同一期重复提交即更新）。
@@ -514,7 +534,10 @@ func cardPeriods(db *gorm.DB, card Card, now time.Time, months int) ([]CardPerio
 	}
 
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	currentPeriodKey, _, _ := currentPeriod(card, now)
+	currentPeriodKey, curStatement, _ := currentPeriod(card, now)
+	if curRow, ok := byPeriod[currentPeriodKey]; ok && curRow.PaidAt != nil {
+		currentPeriodKey, _, _ = nextPeriod(card, curStatement)
+	}
 
 	periods := make([]CardPeriod, 0, months+13)
 	for i := 0; i <= 12+months; i++ {
@@ -527,8 +550,11 @@ func cardPeriods(db *gorm.DB, card Card, now time.Time, months int) ([]CardPerio
 			DueDate:       due.Format("2006-01-02"),
 			Current:       period == currentPeriodKey,
 		}
+		manual := int64(0)
+		minimum := int64(0)
 		if row, ok := byPeriod[period]; ok {
-			entry.Amount = row.Amount
+			manual = row.Amount
+			minimum = row.Minimum
 			entry.Minimum = row.Minimum
 			entry.PaidAmount = row.PaidAmount
 			entry.Note = row.Note
@@ -537,6 +563,8 @@ func cardPeriods(db *gorm.DB, card Card, now time.Time, months int) ([]CardPerio
 				entry.PaidAt = row.PaidAt.Format("2006-01-02")
 			}
 		}
+		entry.Amount = cardDueCents(db, card.UserID, card.ID, period, manual)
+		entry.Minimum = minimum
 		entry.Overdue = !entry.Paid && due.Before(today)
 		// 未来还没出账的期数（账单日还没到）不用列：列出来也没有意义。
 		// 但当期、逾期未还的、以及已经记过金额的都要显示。

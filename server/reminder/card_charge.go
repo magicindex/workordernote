@@ -159,19 +159,37 @@ func buildCardBills(db *gorm.DB, userID uint, now time.Time) ([]CardBillDTO, err
 				Period: c.Period, Bucket: bucketName, Running: running, CreatedAt: c.CreatedAt.Format("2006-01-02 15:04"),
 			})
 		}
-		available := card.Limit - (curCharges + nextCharges)
-		if available < 0 {
-			available = 0
+		curDue := cardDueCents(db, userID, card.ID, cur.Period, cur.Amount)
+		nextDue := cardDueCents(db, userID, card.ID, nextP, nextAmt)
+		pastDue := int64(0)
+		var unpaidRows []CardStatement
+		if err := db.Where("user_id = ? AND card_id = ? AND deleted_at IS NULL AND paid_at IS NULL", userID, card.ID).
+			Find(&unpaidRows).Error; err != nil {
+			return nil, err
+		}
+		for _, u := range unpaidRows {
+			if u.Period >= cur.Period {
+				continue
+			}
+			pastDue += cardDueCents(db, userID, card.ID, u.Period, u.Amount)
+		}
+		used := curDue + nextDue + pastDue
+		available := int64(0)
+		if card.Limit > 0 {
+			available = card.Limit - used
+			if available < 0 {
+				available = 0
+			}
 		}
 		out = append(out, CardBillDTO{
 			CardID: card.ID, Bank: card.Bank, Name: card.Name, Tail: cardTailNo(card.No), Color: card.Color,
 			StatementDay: card.StatementDay, DueDay: card.DueDay, LimitCents: card.Limit,
 			CurrentPeriod: cur.Period, CurrentStatementDate: cur.StatementDate.Format("2006-01-02"),
 			CurrentDueDate: cur.DueDate.Format("2006-01-02"), CurrentStatementCents: cur.Amount,
-			CurrentChargesCents: curCharges, CurrentRepayCents: cur.Amount + curCharges,
+			CurrentChargesCents: curCharges, CurrentRepayCents: curDue,
 			NextPeriod: nextP, NextStatementDate: nextS.Format("2006-01-02"), NextDueDate: nextD.Format("2006-01-02"),
-			NextStatementCents: nextAmt, NextChargesCents: nextCharges, NextRepayCents: nextAmt + nextCharges,
-			UsedCents: curCharges + nextCharges, AvailableCents: available,
+			NextStatementCents: nextAmt, NextChargesCents: nextCharges, NextRepayCents: nextDue,
+			UsedCents: used, AvailableCents: available,
 			TotalChargesCents: total, Charges: views,
 		})
 	}

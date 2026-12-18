@@ -138,3 +138,73 @@ func TestPayStatementZeroAndPartial(t *testing.T) {
 		t.Fatal("负数还款应报错")
 	}
 }
+
+// 计算口径：手填「本期金额」优先（它是银行账单总额，可能已含刷卡），没填才用本期刷卡合计；
+// 待还、已用/可用、还款计划、账单、待还卡片都跟这个口径一致。
+func TestCardDueManualPrecedence(t *testing.T) {
+	db, err := database.InitDB(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	if err := database.AutoMigrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	user := seedUser(t, db, "due", "admin")
+	bucket, err := ensureCardBucket(db, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, loc)
+	card := Card{UserID: user.ID, ListID: bucket.ID, Name: "口径卡", StatementDay: 5, DueDay: 25, Limit: 5000000}
+	if err := db.Create(&card).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := upsertStatement(db, user.ID, card, "2026-12", 123456, 0, "银行账单"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&CardCharge{UserID: user.ID, CardID: card.ID,
+		ChargeDate: time.Date(2026, 12, 15, 0, 0, 0, 0, loc), Period: "2026-12", Amount: 50000, Note: "刷卡"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := cardDueCents(db, user.ID, card.ID, "2026-12", 123456); got != 123456 {
+		t.Fatalf("手填账单 123456 优先，应还 123456，实际 %d", got)
+	}
+	if got := cardDueCents(db, user.ID, card.ID, "2026-12", 0); got != 50000 {
+		t.Fatalf("没填账单时用刷卡合计 50000，实际 %d", got)
+	}
+	dto, err := buildCardDTO(db, card, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dto.CurrentCharges != 50000 || dto.UnpaidTotal != 123456 || dto.UnpaidCount != 1 {
+		t.Fatalf("DTO 应还/待还应取 123456（不是 123456+50000），实际 charges=%d unpaid=%d/%d", dto.CurrentCharges, dto.UnpaidTotal, dto.UnpaidCount)
+	}
+	bills, err := buildCardBills(db, user.ID, now)
+	if err != nil || len(bills) != 1 {
+		t.Fatalf("bill: %v %d", err, len(bills))
+	}
+	b := bills[0]
+	if b.CurrentRepayCents != 123456 || b.CurrentChargesCents != 50000 || b.UsedCents != 123456 || b.AvailableCents != 5000000-123456 {
+		t.Fatalf("账单/已用应按应还 123456（不重复算刷卡）：%+v", b)
+	}
+	periods, err := cardPeriods(db, card, now, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range periods {
+		if p.Current && (p.Period != "2026-12" || p.Amount != 123456) {
+			t.Fatalf("还款计划当期应为 2026-12/应还 123456，实际 %+v", p)
+		}
+	}
+	bc, err := billingCards(db, user.ID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bc.Count != 1 || bc.TotalCents != 123456 || bc.Cards[0].AmountCents != 123456 {
+		t.Fatalf("账单已出的待还卡应显示应还 123456，实际 %+v", bc)
+	}
+}

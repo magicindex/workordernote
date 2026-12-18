@@ -90,6 +90,7 @@ func billingCards(db *gorm.DB, userID uint, now time.Time) (BillingDTO, error) {
 				continue
 			}
 			period, amount, minimum = row.Period, row.Amount, row.Minimum
+			amount = cardDueCents(db, userID, card.ID, period, amount)
 		} else {
 			// 没有未还账单 → 看当期；当期没有记录也算「账单已出待记金额」，已还的则跳过
 			period, statement, due = currentPeriod(card, now)
@@ -102,6 +103,7 @@ func billingCards(db *gorm.DB, userID uint, now time.Time) (BillingDTO, error) {
 				}
 				amount, minimum = row.Amount, row.Minimum
 			}
+			amount = cardDueCents(db, userID, card.ID, period, amount)
 		}
 		statement = time.Date(statement.Year(), statement.Month(), statement.Day(), 0, 0, 0, 0, loc)
 		due = time.Date(due.Year(), due.Month(), due.Day(), 0, 0, 0, 0, loc)

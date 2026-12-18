@@ -26,8 +26,10 @@
             本期应还 <span class="tabular-nums">¥{{ formatCents(dueCents) }}</span>
           </p>
           <p class="tabular-nums text-muted-foreground">
-            {{ card.current?.period || '—' }} · 账单 ¥{{ formatCents(card.current?.amount_cents || 0) }} +
-            本期刷卡 ¥{{ formatCents(card.current_charges_cents || 0) }}<span v-if="dueDate"> · 还款日 {{ dueDate }}</span>
+            {{ card.current?.period || '—' }} ·
+            <template v-if="(card.current?.amount_cents || 0) > 0">银行账单 ¥{{ formatCents(card.current?.amount_cents || 0) }}（含本期刷卡 ¥{{ formatCents(card.current_charges_cents || 0) }} 明细）</template>
+            <template v-else>账单未填 · 本期刷卡 ¥{{ formatCents(card.current_charges_cents || 0) }}</template>
+            <span v-if="dueDate"> · 还款日 {{ dueDate }}</span>
           </p>
         </div>
         <label class="block">
@@ -179,8 +181,11 @@ const installmentRateInput = ref('')
 const busy = ref(false)
 const error = ref('')
 
-const dueCents = computed(() =>
-  (props.card?.current?.amount_cents || 0) + (props.card?.current_charges_cents || 0))
+// 本期应还：手填银行账单优先（可能已含本期刷卡），没填才用本期刷卡合计。
+const dueCents = computed(() => {
+  const manual = props.card?.current?.amount_cents || 0
+  return manual > 0 ? manual : (props.card?.current_charges_cents || 0)
+})
 const dueDate = computed(() => String(props.card?.current?.due_date || '').slice(0, 10))
 const dialogTitle = computed(() => {
   const c = props.card

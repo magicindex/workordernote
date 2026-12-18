@@ -210,8 +210,9 @@
     <Modal v-model="amountOpen" size="md" :title="`本期金额${amountCard ? ` · ${amountCard.current?.period || ''}` : ''}`">
       <div class="grid gap-3 sm:grid-cols-2">
         <label class="block">
-          <span class="text-xs font-bold text-foreground">本期应还（元）</span>
+          <span class="text-xs font-bold text-foreground">银行账单金额（元）</span>
           <input v-model="amountYuan" class="input-field mt-1.5 !py-2" inputmode="decimal" placeholder="例如 1234.56" data-amount-input />
+          <span class="mt-1 block text-[11px] leading-4 text-muted-foreground">填银行账单总额（可含本期刷卡）；填 0 或留空时，本期应还按本期刷卡合计。</span>
         </label>
         <label class="block">
           <span class="text-xs font-bold text-foreground">最低还款（元，可选）</span>
@@ -449,8 +450,13 @@ async function saveAmount() {
   }
 }
 
+/**
+ * 本期应还：手填的银行账单金额（>0）优先（它可能已含本期刷卡）；没填才用本期刷卡合计。
+ * 不再「账单 + 刷卡」相加，避免重复计算。
+ */
 function currentRepay(card: CreditCard): number {
-  return (card.current?.amount_cents || 0) + (card.current_charges_cents || 0)
+  const manual = card.current?.amount_cents || 0
+  return manual > 0 ? manual : (card.current_charges_cents || 0)
 }
 function openRepay(card: CreditCard) {
   if (!card.current?.period) return

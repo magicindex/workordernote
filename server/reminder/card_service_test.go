@@ -230,8 +230,9 @@ func TestCardStatementPayFlow(t *testing.T) {
 	if dto.Current.Period == "2026-10" || dto.Current.PaidAt != nil || dto.Current.Amount != 0 {
 		t.Errorf("还完当期应推进到下一期且应还清零，实际 %+v", dto.Current)
 	}
-	if dto.UnpaidTotal != 0 || dto.UnpaidCount != 0 {
-		t.Errorf("已还后待还合计应为 0，实际 %d / %d", dto.UnpaidTotal, dto.UnpaidCount)
+	// 已还后当前期（下一期）应还 0、仍算 1 期（当期）；更早未还 0。
+	if dto.UnpaidTotal != 0 || dto.UnpaidCount != 1 {
+		t.Errorf("已还后待还未还金额应为 0、当期算 1 期，实际 %d / %d", dto.UnpaidTotal, dto.UnpaidCount)
 	}
 
 	// 「还款日」提醒应写了一条完成历史，并把 due_at 滚到下个月
