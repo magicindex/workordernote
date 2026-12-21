@@ -102,20 +102,45 @@ export function heroInk(accentKey?: string | null, id?: number | string): string
 // ---- 字色自动匹配（用户 2026-10-11：「自动调整字体颜色，让字体显示清晰」）----
 // 按 WCAG 相对亮度算对比度，在白字 / 深字之间挑「渐变两端里更差的那一端」更好的一个。
 // 这样以后改色板颜色也不用逐个手调字色。
-const DARK_INK = '#0f172a'
-const LIGHT_INK = '#ffffff'
+export const DARK_INK = '#0f172a'
+export const LIGHT_INK = '#ffffff'
+
+export type RgbColor = [number, number, number]
 
 function channel(v: number) {
   const c = v / 255
   return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
 }
 
+/** '#rrggbb' / '#rgb' → [r, g, b]。 */
+export function parseHexColor(hex: string): RgbColor {
+  let h = String(hex || '').trim().replace('#', '')
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('')
+  const n = Number.parseInt(h, 16)
+  if (h.length !== 6 || Number.isNaN(n)) return [0, 0, 0]
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+export function rgbToHex(rgb: RgbColor): string {
+  const ch = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')
+  return `#${ch(rgb[0])}${ch(rgb[1])}${ch(rgb[2])}`
+}
+
+export function mixRgbColor(a: RgbColor, b: RgbColor, t: number): RgbColor {
+  const ratio = Math.max(0, Math.min(1, t))
+  return [
+    Math.round(a[0] * (1 - ratio) + b[0] * ratio),
+    Math.round(a[1] * (1 - ratio) + b[1] * ratio),
+    Math.round(a[2] * (1 - ratio) + b[2] * ratio),
+  ]
+}
+
+export function relativeLuminance(rgb: RgbColor) {
+  return 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])
+}
+
 function luminance(hex: string) {
-  const h = hex.replace('#', '')
-  const r = parseInt(h.slice(0, 2), 16)
-  const g = parseInt(h.slice(2, 4), 16)
-  const b = parseInt(h.slice(4, 6), 16)
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+  return relativeLuminance(parseHexColor(hex))
 }
 
 /** WCAG 对比度（1～21）。 */
@@ -125,6 +150,37 @@ export function contrastRatio(a: string, b: string) {
   const hi = Math.max(la, lb)
   const lo = Math.min(la, lb)
   return (hi + 0.05) / (lo + 0.05)
+}
+
+/** 两个实际 RGB 颜色的 WCAG 对比度（用于把叠加后的卡面底色算进来）。 */
+export function contrastRatioRgb(a: RgbColor, b: RgbColor) {
+  const la = relativeLuminance(a)
+  const lb = relativeLuminance(b)
+  const hi = Math.max(la, lb)
+  const lo = Math.min(la, lb)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/**
+ * 从「当前能看到的所有背景色」里选字色：
+ *   · 先尽量保留 preferredInk（浅色档原来配好的同色系深字 / 深色档的白字）；
+ *   · 只要它对每一个采样底色的对比度都 ≥ minContrast，就不改原设计；
+ *   · 否则在深字 / 白字里挑最差那一块背景上更清楚的那个（以显示清晰为准）。
+ */
+export function pickReadableInk(backgrounds: RgbColor[], preferredInk: string, minContrast = 4.5): string {
+  if (!backgrounds.length) return preferredInk
+  const preferred = parseHexColor(preferredInk)
+  const preferredWorst = Math.min(...backgrounds.map((bg) => contrastRatioRgb(preferred, bg)))
+  if (preferredWorst >= minContrast) return preferredInk
+  const dark = parseHexColor(DARK_INK)
+  const light = parseHexColor(LIGHT_INK)
+  let darkWorst = Infinity
+  let lightWorst = Infinity
+  for (const bg of backgrounds) {
+    darkWorst = Math.min(darkWorst, contrastRatioRgb(dark, bg))
+    lightWorst = Math.min(lightWorst, contrastRatioRgb(light, bg))
+  }
+  return darkWorst >= lightWorst ? DARK_INK : LIGHT_INK
 }
 
 /** 一组渐变两端里，哪个字色更清楚：取「两端对比度里较小的那个」更大的字色。 */
@@ -165,7 +221,15 @@ function mixHex(a: string, b: string, t: number): string {
  * 卡面就有了纸面/绸面的质感，而不是一块纯色。
  * 亮色卡面（琥珀/鎏金）把柔光换成更深的一层，避免整张卡发白。
  */
-export function accentSurface(accentKey?: string | null, id?: number | string): string {
+export interface AccentSurfaceTones {
+  from: string
+  middle: string
+  to: string
+  dark: boolean
+}
+
+/** 卡面三段渐变实际用的底色（不含上面两层柔光/暗角）。文字对比度计算复用它。 */
+export function accentSurfaceTones(accentKey?: string | null, id?: number | string): AccentSurfaceTones {
   const key = accentKey || defaultAccentFor(id).heroKey
   const a = cardAccent(key)
   const ink = bestInk(a.from, a.to)
@@ -177,10 +241,15 @@ export function accentSurface(accentKey?: string | null, id?: number | string): 
   const from = dark ? mixHex(a.from, deep, 0.70) : a.from
   const middle = dark ? mixHex(a.to, deep, 0.62) : mid
   const to = dark ? mixHex(a.to, '#03050a', 0.82) : a.to
+  return { from, middle, to, dark }
+}
+
+export function accentSurface(accentKey?: string | null, id?: number | string): string {
+  const tones = accentSurfaceTones(accentKey, id)
   return [
-    `radial-gradient(120% 82% at 78% -12%, rgba(255,255,255,${dark ? '0.12' : '0.46'}) 0%, rgba(255,255,255,0) 58%)`,
-    `radial-gradient(110% 86% at 6% 112%, rgba(2,6,23,${dark ? '0.52' : '0.16'}) 0%, rgba(2,6,23,0) 62%)`,
-    `linear-gradient(152deg, ${from} 0%, ${middle} 56%, ${to} 100%)`,
+    `radial-gradient(120% 82% at 78% -12%, rgba(255,255,255,${tones.dark ? '0.12' : '0.46'}) 0%, rgba(255,255,255,0) 58%)`,
+    `radial-gradient(110% 86% at 6% 112%, rgba(2,6,23,${tones.dark ? '0.52' : '0.16'}) 0%, rgba(2,6,23,0) 62%)`,
+    `linear-gradient(152deg, ${tones.from} 0%, ${tones.middle} 56%, ${tones.to} 100%)`,
   ].join(', ')
 }
 

@@ -45,6 +45,7 @@
           :style="{ filter: (entry.bgBlur || 0) > 0 ? `blur(${entry.bgBlur}px)` : 'none', opacity: bgAlpha(entry) }"
           alt=""
           aria-hidden="true"
+          @load="sampleCardImage(entry, $event)"
           @error="markImageFailed(entry.id)"
         />
         <span
@@ -395,9 +396,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import Modal from './Modal.vue'
-import { CARD_ACCENTS, LIGHT_ACCENTS, accentSurface, heroInk, softInk, type CardAccent } from '../utils/card-accents'
+import {
+  CARD_ACCENTS,
+  LIGHT_ACCENTS,
+  LIGHT_INK,
+  accentSurface,
+  accentSurfaceTones,
+  heroInk,
+  mixRgbColor,
+  parseHexColor,
+  pickReadableInk,
+  softInk,
+  type CardAccent,
+  type RgbColor,
+} from '../utils/card-accents'
 import { CEREMONY_BACKGROUNDS, backgroundImageUrl } from '../utils/ceremony-backgrounds'
 import ConfirmDialog from './ConfirmDialog.vue'
 import ListIcon from './ListIcon.vue'
@@ -445,6 +459,16 @@ function chooseIcon(key: string) {
 const uploadingBackground = ref(false)
 // 图片加载失败的卡片（对端没有这个上传文件时）：这张卡回落到配色渐变，不显示破图
 const failedImages = ref<Set<number>>(new Set())
+// 背景图平均色（加载后采样）；字色需要按「图 + 蒙板 + 透明度」叠出来的真实底色判断。
+const imageTones = ref<Record<number, { rgb: RgbColor; alpha: number }>>({})
+// 页面背景变量在 html 的 class/style 上，换主题/改渐变时没有响应式数据；
+// 用 MutationObserver 推一个版本号，卡片字色就会跟着重新计算。
+const pageBgVersion = ref(0)
+let pageBgObserver: MutationObserver | null = null
+const pageBgSamples = computed<RgbColor[]>(() => {
+  pageBgVersion.value
+  return readPageBgSamples()
+})
 
 /** 色板按钮的底色 */
 const swatchGradient = (a: CardAccent) => `linear-gradient(135deg, ${a.from} 0%, ${a.to} 100%)`
@@ -452,21 +476,95 @@ const swatchGradient = (a: CardAccent) => `linear-gradient(135deg, ${a.from} 0%,
  * 倒计时块：选了颜色用该色的浓郁渐变 + 配套字色；「默认」档也给一档**浅色**
  * （按 id 稳定随机，见 utils/card-accents.ts），不再是一块死灰。
  */
-// 透明卡（背景透明度 ≤ 55%）不再用卡面派生的白字/深字：底下是什么颜色由页面主题决定，
-// 只有主题字色才稳定可读（暗色主题下 --color-foreground 是浅色，反之亦然）。
-function cardInk(entry: { accent?: string; id: number; background?: string; bgAlpha?: number }) {
-  if ((entry.bgAlpha ?? 100) <= 55) return 'rgb(var(--color-foreground))'
-  if (cardImage(entry)) return '#ffffff'
-  // 显式选了「浅色」档：卡面是浅底，字必须用这一档配好的深字（倒计时块仍是浓色，另算）。
+type CardInkEntry = {
+  accent?: string
+  id: number
+  background?: string
+  bgAlpha?: number
+  bgMask?: number
+}
+
+/** 读取页面背景渐变（html 上的 CSS 变量）的三个采样点。 */
+function readCssRgbTriplet(raw: string): RgbColor | null {
+  const parts = String(raw || '').trim().split(/\s+/).filter(Boolean).slice(0, 3).map(Number)
+  if (parts.length !== 3 || parts.some((value) => !Number.isFinite(value))) return null
+  return [parts[0], parts[1], parts[2]]
+}
+
+function readPageBgSamples(): RgbColor[] {
+  if (typeof document === 'undefined') return [[255, 255, 255]]
+  const style = getComputedStyle(document.documentElement)
+  const start = readCssRgbTriplet(style.getPropertyValue('--page-bg-start'))
+  const end = readCssRgbTriplet(style.getPropertyValue('--page-bg-end'))
+  if (!start || !end) {
+    const fallback: RgbColor = readCssRgbTriplet(style.getPropertyValue('--color-background')) || [255, 255, 255]
+    return [fallback]
+  }
+  const tint: RgbColor = readCssRgbTriplet(style.getPropertyValue('--page-bg-tint')) || [0, 0, 0]
+  const rawAlpha = Number(style.getPropertyValue('--page-bg-alpha'))
+  const tintAlpha = Number.isFinite(rawAlpha) ? Math.min(1, Math.max(0, rawAlpha)) : 0
+  const tinted = (color: RgbColor) => mixRgbColor(color, tint, tintAlpha)
+  const a = tinted(start)
+  const b = tinted(end)
+  return [a, mixRgbColor(a, b, 0.5), b]
+}
+
+/** 没选背景图时，字色仍沿用色板原来配好的那一档；后面再按真实叠色检查是否需要纠正。 */
+function preferredCardInk(entry: CardInkEntry) {
   const light = LIGHT_ACCENTS.find((a) => a.key === entry.accent)
   if (light) return light.ink
   return heroInk(entry.accent, entry.id)
 }
 
-function heroStyle(entry: { accent?: string; id: number; background?: string; bgAlpha?: number }) {
+/**
+ * 卡面字色：不再只看 accent 色名。把「页面背景 → 卡面渐变（按透明度）→ 背景图
+ * → 蒙板（按透明度）」叠完之后，取实际会出现在字后面的底色来算对比度。
+ * 原配色字色若对每块底色都 ≥4.5:1 就保留（不破坏设计）；否则在白字/深字里挑清楚的。
+ * 图标和 title / 倒计时 / 日期都共享这一套 ink / ink-soft。
+ */
+function cardInk(entry: CardInkEntry): string {
+  const pageSamples = pageBgSamples.value
+  const alpha = bgAlpha(entry)
+  const tones = accentSurfaceTones(entry.accent, entry.id)
+  const accentTones = [parseHexColor(tones.from), parseHexColor(tones.middle), parseHexColor(tones.to)]
+  const image = cardImage(entry)
+
+  if (image && alpha > 0) {
+    const sampled = imageTones.value[entry.id]
+    if (!sampled) return LIGHT_INK
+    const accentAverage: RgbColor = [0, 0, 0]
+    for (const tone of accentTones) {
+      accentAverage[0] += tone[0]
+      accentAverage[1] += tone[1]
+      accentAverage[2] += tone[2]
+    }
+    accentAverage[0] = Math.round(accentAverage[0] / accentTones.length)
+    accentAverage[1] = Math.round(accentAverage[1] / accentTones.length)
+    accentAverage[2] = Math.round(accentAverage[2] / accentTones.length)
+    const mask = Math.max(0, Math.min(100, entry.bgMask ?? 45))
+    const scrimAlpha = (100 - mask) / 100
+    const backgrounds: RgbColor[] = []
+    for (const page of pageSamples) {
+      let background = mixRgbColor(page, accentAverage, alpha)
+      background = mixRgbColor(background, sampled.rgb, alpha * sampled.alpha)
+      // 蒙板是竖直渐变，顶部 76% 浓度、底部 100%，取中间值近似即可。
+      background = mixRgbColor(background, [2, 6, 23], alpha * scrimAlpha * 0.88)
+      backgrounds.push(background)
+    }
+    return pickReadableInk(backgrounds, LIGHT_INK)
+  }
+
+  const backgrounds: RgbColor[] = []
+  for (const page of pageSamples) {
+    for (const tone of accentTones) backgrounds.push(mixRgbColor(page, tone, alpha))
+  }
+  return pickReadableInk(backgrounds, preferredCardInk(entry))
+}
+
+function heroStyle(entry: CardInkEntry) {
   // 倒计时不再有独立底色/描边/流光：高级感交给大号字重、收紧的字距和一层柔和落影。
   const ink = cardInk(entry)
-  const white = ink === '#ffffff'
+  const white = ink === LIGHT_INK
   return {
     color: ink,
     '--ceremony-ink': ink,
@@ -477,12 +575,6 @@ function heroStyle(entry: { accent?: string; id: number; background?: string; bg
       : '0 1px 0 rgba(255,255,255,.55), 0 8px 20px rgba(15,23,42,.14)',
   }
 }
-/**
- * 整卡底色 + **配套的字色**（用户 2026-10-11：纯白不好看 → 加浅色底；
- * 接着又报「浅色背景影响字体显示，字体是白色的，自动调整字体颜色」）。
- * 默认档的浅色卡面是不透明浅底，这里按卡面颜色自动给一套深字（含次级文字的柔化色）；
- * 选了颜色的卡面只是薄薄一层同色系浅淡底，字色交回主题。
- */
 /**
  * 蒙板层：压住背景图的暗色渐变，浓度由「透明度」反推 ——
  * 透明度 45%（默认）= 蒙板浓度 55%，与上一版写死的 rgba(2,6,23,.42→.62) 观感一致。
@@ -500,7 +592,48 @@ function cardImage(entry: { background?: string; id: number }): string {
 }
 
 function markImageFailed(id: number) {
+  if (imageTones.value[id]) {
+    const next = { ...imageTones.value }
+    delete next[id]
+    imageTones.value = next
+  }
   failedImages.value = new Set(failedImages.value).add(id)
+}
+
+/** 背景图加载后采样平均色：图片可能是亮的，白字不一定最清楚。 */
+function sampleCardImage(entry: { id: number }, event: Event) {
+  const img = event.currentTarget as HTMLImageElement | null
+  if (!img || !img.naturalWidth || !img.naturalHeight) return
+  try {
+    const size = 6
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return
+    ctx.clearRect(0, 0, size, size)
+    ctx.drawImage(img, 0, 0, size, size)
+    const data = ctx.getImageData(0, 0, size, size).data
+    let red = 0
+    let green = 0
+    let blue = 0
+    let coverage = 0
+    const pixels = data.length / 4
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3] / 255
+      red += data[i] * a
+      green += data[i + 1] * a
+      blue += data[i + 2] * a
+      coverage += a
+    }
+    if (coverage <= 0) return
+    imageTones.value = {
+      ...imageTones.value,
+      [entry.id]: { rgb: [red / coverage, green / coverage, blue / coverage], alpha: coverage / pixels },
+    }
+  } catch {
+    // 跨域/解码失败时保留白色默认值，不影响卡片显示。
+  }
 }
 
 // 卡面背景的透明度：100 完全不透明，0 只剩文字。卡面本身不再画底色，
@@ -516,23 +649,23 @@ function bgFillStyle(entry: { accent?: string; id: number; bgAlpha?: number }) {
   }
 }
 
-function cardStyle(entry: { accent?: string; id: number; background?: string; bgAlpha?: number }) {
+function cardStyle(entry: CardInkEntry) {
   // 整张卡片 = 倒计时那一套渐变（用户 2026-10-13：「卡片颜色也与倒计时颜色一致，
   // 不再单独设定卡片颜色」）。原来卡面是同色系的一层浅淡底、倒计时是浓渐变两块色，
   // 现在合成一块：字色、次级字色、图标底盘都按这套渐变算。
-  // 有背景图时：渐变仍在（图片没加载出来时就是它），字色固定用白色（蒙版保证对比度）。
+  // 字色现在由 cardInk() 按「实际叠出来的底色」（含透明度、背景图、蒙板）自动判断。
   const ink = cardInk(entry)
   return {
     color: ink,
     '--ceremony-ink-soft': softInk(ink),
     // 图标底盘：深字（浅色渐变）用一层淡黑，白字用一层淡白，保证图标看得清
-    '--ceremony-chip': ink === '#ffffff' ? 'rgba(255,255,255,.18)' : 'rgba(15,23,42,.10)',
-    '--ceremony-badge-bg': ink === '#ffffff' ? 'rgba(255,255,255,.16)' : 'rgba(15,23,42,.08)',
-    '--ceremony-badge-border': ink === '#ffffff' ? 'rgba(255,255,255,.22)' : 'rgba(15,23,42,.12)',
-    '--ceremony-line': ink === '#ffffff' ? 'rgba(255,255,255,.14)' : 'rgba(15,23,42,.10)',
-    '--ceremony-line-hover': ink === '#ffffff' ? 'rgba(255,255,255,.28)' : 'rgba(15,23,42,.18)',
-    '--ceremony-top-light': ink === '#ffffff' ? 'rgba(255,255,255,.26)' : 'rgba(255,255,255,.72)',
-    '--ceremony-metal': ink === '#ffffff' ? 'rgba(255,255,255,.44)' : 'rgba(15,23,42,.20)',
+    '--ceremony-chip': ink === LIGHT_INK ? 'rgba(255,255,255,.18)' : 'rgba(15,23,42,.10)',
+    '--ceremony-badge-bg': ink === LIGHT_INK ? 'rgba(255,255,255,.16)' : 'rgba(15,23,42,.08)',
+    '--ceremony-badge-border': ink === LIGHT_INK ? 'rgba(255,255,255,.22)' : 'rgba(15,23,42,.12)',
+    '--ceremony-line': ink === LIGHT_INK ? 'rgba(255,255,255,.14)' : 'rgba(15,23,42,.10)',
+    '--ceremony-line-hover': ink === LIGHT_INK ? 'rgba(255,255,255,.28)' : 'rgba(15,23,42,.18)',
+    '--ceremony-top-light': ink === LIGHT_INK ? 'rgba(255,255,255,.26)' : 'rgba(255,255,255,.72)',
+    '--ceremony-metal': ink === LIGHT_INK ? 'rgba(255,255,255,.44)' : 'rgba(15,23,42,.20)',
   }
 }
 
@@ -732,7 +865,19 @@ async function load() {
 }
 
 watch(() => props.list.id, () => { void load() }, { immediate: true })
-onMounted(() => { if (!items.value.length) void load() })
+onMounted(() => {
+  if (!items.value.length) void load()
+  if (typeof MutationObserver !== 'undefined') {
+    pageBgObserver = new MutationObserver(() => {
+      pageBgVersion.value += 1
+    })
+    pageBgObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] })
+  }
+})
+onBeforeUnmount(() => {
+  pageBgObserver?.disconnect()
+  pageBgObserver = null
+})
 
 /**
  * 表单复位：把**所有**字段都拉回默认值，再叠加 overrides。
@@ -1055,7 +1200,7 @@ async function choosePreset(preset: (typeof PRESETS)[number]) {
 .ceremony-card:hover .ceremony-actions, .ceremony-card:focus-within .ceremony-actions { @apply opacity-100; }
 @media (hover: none) { .ceremony-actions { @apply opacity-100; } }
 /* 名称 / 时间 / 次数都放大（用户 2026-10-12：「所有内容均放大」） */
-.ceremony-title { @apply truncate text-[20px] font-semibold leading-6 tracking-[-0.01em]; }
+.ceremony-title { @apply truncate text-[20px] font-semibold leading-6 tracking-[-0.01em]; color: var(--ceremony-ink, currentColor); }
 .ceremony-date { @apply mt-1.5 space-y-1 text-[13px] font-medium leading-5 text-muted-foreground; }
 /* 年与月日分开：年始终不加底色；只有创建时选中的那种日历，给「月日 + 每年」套彩色药丸。
    未选中的日期整行透明，没有边框（用户 2026-10-26 要求）。 */
@@ -1094,8 +1239,8 @@ async function choosePreset(preset: (typeof PRESETS)[number]) {
 .ceremony-date, .ceremony-extra, .ceremony-actions { color: var(--ceremony-ink-soft, currentColor); }
 .ceremony-card .tiny-badge,
 .ceremony-card .row-action { color: var(--ceremony-ink-soft, currentColor); }
-/* 图标跟随卡面字色，不再单独铺底 */
-.ceremony-icon { color: inherit; }
+/* 图标跟随卡面自动字色，不再单独铺底 */
+.ceremony-icon { color: var(--ceremony-ink, currentColor); }
 /* 倒计时：不再用描边 + 流光动画，改成大号、克制的数字。
    高级感来自字重、字距与一层柔和的落影，而不是特效。 */
 .ceremony-hero { @apply flex items-baseline justify-center gap-2 text-center leading-none; }
