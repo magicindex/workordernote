@@ -2,7 +2,7 @@
   <div class="page-container mx-auto max-w-6xl animate-fade-in" data-carlog-page>
     <PageHeader
       title="养车录"
-      description="每次保养、维修、改装与花费都记在这里，车辆里程和耗材一目了然。"
+      description="记录保养、维修、改装、保险等花费；按车辆看下一次保养里程，里程与耗材一目了然。"
     >
       <template #actions>
         <button type="button" class="btn-primary !h-9 !px-4 text-xs" data-carlog-add @click="openCreate">
@@ -39,81 +39,208 @@
           :data-carlog-stat="card.key"
         >
           <span class="pointer-events-none absolute -right-4 -top-5 h-16 w-16 rounded-full" :class="card.glow" aria-hidden="true"></span>
-          <div class="relative flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <p class="text-[11px] font-bold text-muted-foreground">{{ card.label }}</p>
-              <p class="mt-1.5 break-words text-base font-extrabold leading-tight tracking-tight text-foreground sm:text-xl" :data-carlog-stat-value="card.key">{{ card.value }}</p>
-              <p class="mt-1 text-[11px] leading-4 text-muted-foreground">{{ card.hint }}</p>
-            </div>
-            <span class="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl" :class="card.tone" v-html="card.icon"></span>
-          </div>
+          <span class="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-xl" :class="card.tone" v-html="card.icon"></span>
+          <p class="pr-10 text-[11px] font-bold text-muted-foreground">{{ card.label }}</p>
+          <p class="relative mt-1.5 break-words text-base font-extrabold leading-tight tracking-tight text-foreground sm:text-2xl" :data-carlog-stat-value="card.key">{{ card.value }}</p>
+          <p class="relative mt-1 text-[11px] leading-4 text-muted-foreground">{{ card.hint }}</p>
         </div>
       </section>
 
       <section
         v-if="records.length"
-        class="surface mt-4 rounded-2xl p-3 sm:p-4"
+        class="surface mt-4 rounded-2xl p-4 sm:p-5"
         data-carlog-filters
       >
-        <div class="flex flex-col gap-3">
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <label v-if="vehicles.length > 1" class="flex min-w-0 items-center gap-2">
+        <div class="grid gap-4 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-5">
+          <div class="flex min-w-0 flex-col justify-center gap-3 lg:border-r lg:border-border/50 lg:pr-5">
+            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
               <span class="whitespace-nowrap text-[11px] font-bold text-muted-foreground">车辆</span>
-              <select
-                v-model="activeVehicle"
-                class="compact-input !h-8 !w-auto min-w-[8rem] max-w-[13rem]"
-                aria-label="按车辆筛选"
-                data-carlog-vehicle-filter
+              <label v-if="vehicles.length > 1" class="min-w-0">
+                <span class="sr-only">按车辆筛选</span>
+                <select
+                  v-model="activeVehicle"
+                  class="compact-input !h-8 !w-auto min-w-[8rem] max-w-[13rem]"
+                  aria-label="按车辆筛选"
+                  data-carlog-vehicle-filter
+                >
+                  <option value="all">全部车辆</option>
+                  <option v-for="vehicle in vehicles" :key="vehicle" :value="vehicle">{{ vehicle }}</option>
+                </select>
+              </label>
+              <span
+                v-else
+                class="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-1.5 text-xs font-bold text-foreground"
               >
-                <option value="all">全部车辆</option>
-                <option v-for="vehicle in vehicles" :key="vehicle" :value="vehicle">{{ vehicle }}</option>
-              </select>
-            </label>
-            <span v-else class="text-[11px] font-bold text-muted-foreground">
-              车辆 · <span class="text-foreground">{{ vehicles[0] }}</span>
-            </span>
-            <span class="text-[11px] text-muted-foreground" data-carlog-filter-count>
-              当前筛选 {{ filteredRecords.length }} 笔
-            </span>
-            <button
-              v-if="hasActiveFilters"
-              type="button"
-              class="ml-auto text-[11px] font-bold text-brand-600 hover:underline dark:text-brand-300"
-              data-carlog-reset-filters
-              @click="resetFilters"
-            >清空筛选</button>
+                <svg viewBox="0 0 24 24" class="h-3.5 w-3.5 shrink-0 text-muted-foreground" fill="none" stroke="currentColor" aria-hidden="true">
+                  <path d="M5 15v-2.6L6.6 8h10.8L19 12.4V15" stroke-width="1.7" stroke-linejoin="round"/>
+                  <path d="M3.5 15h17v2.5H17V16H7v1.5H3.5V15Z" stroke-width="1.7" stroke-linejoin="round"/>
+                </svg>
+                <span class="truncate">{{ vehicles[0] }}</span>
+              </span>
+              <span class="rounded-full bg-muted/50 px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground" data-carlog-filter-count>当前筛选 {{ filteredRecords.length }} 笔</span>
+              <button
+                v-if="hasActiveFilters"
+                type="button"
+                class="ml-auto whitespace-nowrap text-[11px] font-bold text-brand-600 hover:underline dark:text-brand-300"
+                data-carlog-reset-filters
+                @click="resetFilters"
+              >清空筛选</button>
+            </div>
+
+            <div
+              class="carlog-filter-scroll -mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5"
+              role="group"
+              aria-label="按养车类型筛选"
+            >
+              <button
+                type="button"
+                class="quick-chip shrink-0"
+                :class="{ active: activeCategory === 'all' }"
+                :aria-pressed="activeCategory === 'all'"
+                data-carlog-category-filter="all"
+                @click="activeCategory = 'all'"
+              >
+                全部
+                <span class="text-[10px] font-bold opacity-70">{{ vehicleScopedRecords.length }}</span>
+              </button>
+              <button
+                v-for="item in categoryFilters"
+                :key="item.value"
+                type="button"
+                class="quick-chip shrink-0"
+                :class="{ active: activeCategory === item.value }"
+                :aria-pressed="activeCategory === item.value"
+                :data-carlog-category-filter="item.value"
+                @click="activeCategory = item.value"
+              >
+                <i class="h-2 w-2 rounded-full" :class="item.dot" aria-hidden="true"></i>
+                {{ item.label }}
+                <span class="text-[10px] font-bold opacity-70">{{ item.count }}</span>
+              </button>
+            </div>
           </div>
 
           <div
-            class="carlog-filter-scroll -mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5"
-            role="group"
-            aria-label="按养车类型筛选"
+            class="relative overflow-hidden rounded-2xl border border-teal-500/25 bg-teal-500/[.07] p-3.5 sm:p-4"
+            data-carlog-maintenance
+            :data-carlog-maintenance-mode="maintenanceMode"
           >
-            <button
-              type="button"
-              class="quick-chip shrink-0"
-              :class="{ active: activeCategory === 'all' }"
-              :aria-pressed="activeCategory === 'all'"
-              data-carlog-category-filter="all"
-              @click="activeCategory = 'all'"
-            >
-              全部
-              <span class="text-[10px] font-bold opacity-70">{{ vehicleScopedRecords.length }}</span>
-            </button>
-            <button
-              v-for="item in categoryFilters"
-              :key="item.value"
-              type="button"
-              class="quick-chip shrink-0"
-              :class="{ active: activeCategory === item.value }"
-              :aria-pressed="activeCategory === item.value"
-              :data-carlog-category-filter="item.value"
-              @click="activeCategory = item.value"
-            >
-              <i class="h-2 w-2 rounded-full" :class="item.dot" aria-hidden="true"></i>
-              {{ item.label }}
-              <span class="text-[10px] font-bold opacity-70">{{ item.count }}</span>
-            </button>
+            <span class="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-teal-500/10" aria-hidden="true"></span>
+            <div class="relative flex items-start justify-between gap-3">
+              <div class="flex min-w-0 items-center gap-2.5">
+                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-500/15 text-teal-600 dark:text-teal-300">
+                  <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" aria-hidden="true">
+                    <path d="M4.6 17.5a8.5 8.5 0 1 1 14.8 0" stroke-width="1.7" stroke-linecap="round"/>
+                    <path d="m12 13 4-5" stroke-width="1.7" stroke-linecap="round"/>
+                    <circle cx="12" cy="13" r="1.3" stroke-width="1.7"/>
+                  </svg>
+                </span>
+                <div class="min-w-0">
+                  <p class="text-xs font-extrabold text-teal-800 dark:text-teal-200">{{ maintenanceMode === 'list' ? '各车保养提醒' : '保养里程提醒' }}</p>
+                  <p class="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                    {{ maintenanceMode === 'list' ? '点车辆查看下一次保养并设置固定保养里程' : '按最近一次保养记录计算' }}
+                  </p>
+                </div>
+              </div>
+              <span v-if="maintenanceMode === 'detail'" class="inline-flex min-w-0 max-w-[45%] shrink-0 items-center truncate rounded-full bg-background/70 px-2.5 py-1 text-[11px] font-bold text-foreground" data-carlog-reminder-vehicle>
+                {{ reminderVehicle }}
+              </span>
+              <span v-else class="shrink-0 rounded-full bg-background/70 px-2.5 py-1 text-[11px] font-bold text-foreground">{{ vehicles.length }} 辆车</span>
+            </div>
+
+            <template v-if="maintenanceMode === 'list'">
+              <div class="relative mt-3 space-y-1.5" data-carlog-maintenance-list>
+                <button
+                  v-for="row in maintenanceRows"
+                  :key="`reminder-${row.vehicle}`"
+                  type="button"
+                  class="flex w-full items-center justify-between gap-3 rounded-xl border border-transparent bg-background/55 px-3 py-2 text-left transition hover:border-teal-500/30 hover:bg-background/80"
+                  :data-carlog-maintenance-row="row.vehicle"
+                  :data-carlog-maintenance-row-has-base="row.hasBase ? 'true' : 'false'"
+                  @click="activeVehicle = row.vehicle"
+                >
+                  <span class="min-w-0">
+                    <span class="flex min-w-0 items-center gap-1.5">
+                      <span class="truncate text-xs font-extrabold text-foreground">{{ row.vehicle }}</span>
+                      <span class="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold" :class="maintenanceStatus(row).tone">{{ maintenanceStatus(row).text }}</span>
+                    </span>
+                    <span class="mt-0.5 block truncate text-[10px] font-semibold text-muted-foreground">
+                      <template v-if="row.hasBase">当前保养 {{ formatMileage(row.baseMileage) }} + 固定 {{ formatMileage(row.interval) }} km</template>
+                      <template v-else>还没有保养里程</template>
+                    </span>
+                  </span>
+                  <span class="shrink-0 text-right">
+                    <span class="block text-sm font-extrabold text-foreground">
+                      <template v-if="row.hasBase">{{ formatMileage(row.nextMileage) }} <span class="text-[10px] font-bold text-muted-foreground">km</span></template>
+                      <template v-else>—</template>
+                    </span>
+                    <span class="block text-[10px] text-muted-foreground">下一次保养</span>
+                  </span>
+                </button>
+              </div>
+            </template>
+
+            <template v-else-if="reminderDetail.hasBase">
+              <div class="relative mt-3 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p class="text-[11px] font-semibold text-muted-foreground">下一次保养</p>
+                  <p class="mt-0.5 text-[26px] font-black leading-none tracking-tight text-foreground" data-carlog-next-maintenance>
+                    {{ formatMileage(reminderDetail.nextMileage) }} <span class="text-sm font-bold text-muted-foreground">km</span>
+                  </p>
+                </div>
+                <span class="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold" :class="maintenanceStatus(reminderDetail).tone" data-carlog-maintenance-status>
+                  {{ maintenanceStatus(reminderDetail).text }}
+                </span>
+              </div>
+              <div class="relative mt-3 rounded-xl border border-teal-500/15 bg-background/60 px-3 py-2 text-[11px] font-semibold leading-5 text-muted-foreground" data-carlog-maintenance-formula>
+                当前保养里程 <b class="text-foreground">{{ formatMileage(reminderDetail.baseMileage) }} km</b>
+                + 固定保养里程 <b class="text-foreground">{{ formatMileage(reminderDetail.interval) }} km</b>
+                = 下一次 <b class="text-foreground">{{ formatMileage(reminderDetail.nextMileage) }} km</b>
+              </div>
+              <div class="relative mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <label class="flex items-center gap-1.5">
+                  <span class="whitespace-nowrap text-[11px] font-bold text-muted-foreground">固定保养里程</span>
+                  <span class="relative inline-flex items-center">
+                    <input
+                      v-model="intervalDraft"
+                      type="number"
+                      inputmode="numeric"
+                      min="100"
+                      max="99999"
+                      step="500"
+                      class="compact-input !h-7 !w-24 !pr-8 !text-xs !font-bold"
+                      :disabled="savingInterval"
+                      aria-label="固定保养里程（公里）"
+                      data-carlog-maintenance-interval
+                      @change="saveMaintenanceInterval"
+                    />
+                    <span class="pointer-events-none absolute right-2.5 text-[10px] font-semibold text-muted-foreground">km</span>
+                  </span>
+                </label>
+                <span v-if="savingInterval" class="text-[11px] text-muted-foreground">保存中…</span>
+                <span v-else-if="intervalSaved" class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-300" data-carlog-interval-saved>已保存</span>
+              </div>
+              <p class="relative mt-2 text-[11px] leading-4 text-muted-foreground">
+                当前里程 <b class="font-bold text-foreground">{{ formatMileage(reminderDetail.currentMileage) }} km</b>
+                <template v-if="reminderDetail.baseDate"> · 上次保养 {{ reminderDetail.baseDate }}</template>
+              </p>
+            </template>
+
+            <template v-else>
+              <div class="relative mt-3 rounded-xl border border-dashed border-teal-500/30 bg-background/50 px-3 py-3">
+                <p class="text-xs font-bold text-foreground">还没有保养里程</p>
+                <p class="mt-1 text-[11px] leading-4 text-muted-foreground">
+                  记一笔保养并填写里程后，这里会自动算出下一次保养里程。
+                  <template v-if="reminderDetail.currentMileage">当前里程 {{ formatMileage(reminderDetail.currentMileage) }} km。</template>
+                </p>
+                <button
+                  type="button"
+                  class="btn-secondary mt-2 !h-8 !px-3 text-xs"
+                  data-carlog-maintenance-add
+                  @click="openCreateFor('maintenance', reminderVehicle)"
+                >记一笔保养</button>
+              </div>
+            </template>
           </div>
         </div>
       </section>
@@ -175,80 +302,83 @@
             <article
               v-for="record in group.records"
               :key="record.id"
-              class="surface flex items-start gap-3 rounded-2xl p-3.5 sm:p-4"
+              class="surface relative overflow-hidden rounded-2xl p-3.5 pl-4 sm:p-4 sm:pl-5"
               :data-carlog-record="record.id"
               :data-carlog-record-category="record.category"
             >
-              <span
-                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-                :class="categoryMeta(record.category).tone"
-                v-html="categoryMeta(record.category).icon"
-              ></span>
+              <span class="absolute inset-y-0 left-0 w-[3px]" :class="categoryMeta(record.category).dot" aria-hidden="true"></span>
+              <div class="flex items-start gap-3">
+                <span
+                  class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                  :class="categoryMeta(record.category).tone"
+                  v-html="categoryMeta(record.category).icon"
+                ></span>
 
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span
-                    class="rounded-full px-2 py-0.5 text-[10px] font-bold"
-                    :class="categoryMeta(record.category).badge"
-                  >{{ categoryMeta(record.category).label }}</span>
-                  <span class="text-[11px] font-semibold text-muted-foreground">{{ record.date }}</span>
-                  <span class="max-w-full truncate text-[11px] font-semibold text-muted-foreground/90">{{ record.vehicle || '我的车' }}</span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span
+                      class="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                      :class="categoryMeta(record.category).badge"
+                    >{{ categoryMeta(record.category).label }}</span>
+                    <span class="text-[11px] font-semibold text-muted-foreground">{{ record.date }}</span>
+                    <span class="max-w-full truncate text-[11px] font-semibold text-muted-foreground/90">{{ record.vehicle || '我的车' }}</span>
+                  </div>
+                  <h3 class="mt-1.5 break-words text-[15px] font-extrabold leading-6 text-foreground">{{ record.title }}</h3>
                 </div>
-                <h3 class="mt-1.5 break-words text-sm font-extrabold leading-5 text-foreground">{{ record.title }}</h3>
-                <div v-if="record.parts || record.shop" class="mt-2 flex flex-wrap gap-1.5">
-                  <span
-                    v-if="record.parts"
-                    class="inline-flex max-w-full items-start gap-1 rounded-lg bg-muted/65 px-2 py-1 text-[11px] font-semibold leading-4 text-muted-foreground"
-                  >
-                    <span class="shrink-0 text-foreground/60">耗材</span>
-                    <span class="min-w-0 break-words">{{ record.parts }}</span>
-                  </span>
-                  <span
-                    v-if="record.shop"
-                    class="inline-flex max-w-full items-start gap-1 rounded-lg bg-muted/65 px-2 py-1 text-[11px] font-semibold leading-4 text-muted-foreground"
-                  >
-                    <span class="shrink-0 text-foreground/60">地点</span>
-                    <span class="min-w-0 break-words">{{ record.shop }}</span>
-                  </span>
-                </div>
-                <p v-if="record.note" class="mt-2 whitespace-pre-line break-words text-xs leading-5 text-muted-foreground">{{ record.note }}</p>
-              </div>
 
-              <div class="flex shrink-0 flex-col items-end justify-between gap-2 self-stretch">
-                <div class="text-right">
-                  <p class="whitespace-nowrap text-[15px] font-extrabold text-foreground">{{ formatYuan(record.cost_cents) }}</p>
-                  <p v-if="record.mileage" class="mt-0.5 whitespace-nowrap text-[11px] font-semibold text-muted-foreground">
-                    {{ formatMileage(record.mileage) }} km
-                  </p>
-                </div>
-                <div class="flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    class="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                    :aria-label="`编辑「${record.title}」`"
-                    title="编辑"
-                    :data-carlog-edit="record.id"
-                    @click="openEdit(record)"
-                  >
-                    <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" aria-hidden="true">
-                      <path d="m4.5 19.5 4.1-.9L19 8.2a1.8 1.8 0 0 0 0-2.6l-.6-.6a1.8 1.8 0 0 0-2.6 0L5.4 15.4l-.9 4.1Z" stroke-width="1.7" stroke-linejoin="round"/>
-                      <path d="m14.2 6.6 3.2 3.2" stroke-width="1.7" stroke-linecap="round"/>
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    class="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-rose-500/10 hover:text-rose-500"
-                    :aria-label="`删除「${record.title}」`"
-                    title="删除"
-                    :data-carlog-delete="record.id"
-                    @click="askDelete(record)"
-                  >
-                    <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" aria-hidden="true">
-                      <path d="M4 7h16M9 7V5h6v2M7 7l.8 12.2A2 2 0 0 0 9.8 21h4.4a2 2 0 0 0 2-1.8L17 7M10 11v6M14 11v6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
-                  </button>
+                <div class="flex shrink-0 flex-col items-end gap-2">
+                  <div class="text-right">
+                    <p class="whitespace-nowrap text-base font-extrabold leading-5 text-foreground sm:text-lg">{{ formatYuan(record.cost_cents) }}</p>
+                    <p class="mt-0.5 text-[10px] font-semibold text-muted-foreground">费用</p>
+                  </div>
+                  <div class="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      class="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                      :aria-label="`编辑「${record.title}」`"
+                      title="编辑"
+                      :data-carlog-edit="record.id"
+                      @click="openEdit(record)"
+                    >
+                      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" aria-hidden="true">
+                        <path d="m4.5 19.5 4.1-.9L19 8.2a1.8 1.8 0 0 0 0-2.6l-.6-.6a1.8 1.8 0 0 0-2.6 0L5.4 15.4l-.9 4.1Z" stroke-width="1.7" stroke-linejoin="round"/>
+                        <path d="m14.2 6.6 3.2 3.2" stroke-width="1.7" stroke-linecap="round"/>
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      class="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-rose-500/10 hover:text-rose-500"
+                      :aria-label="`删除「${record.title}」`"
+                      title="删除"
+                      :data-carlog-delete="record.id"
+                      @click="askDelete(record)"
+                    >
+                      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" aria-hidden="true">
+                        <path d="M4 7h16M9 7V5h6v2M7 7l.8 12.2A2 2 0 0 0 9.8 21h4.4a2 2 0 0 0 2-1.8L17 7M10 11v6M14 11v6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               </div>
+              <dl
+                v-if="(recordDetailFields.get(record.id) || []).length"
+                class="carlog-detail-grid mt-3 grid gap-px overflow-hidden rounded-xl border border-border/60 bg-border/40"
+                :data-carlog-detail-row="record.id"
+              >
+                <div
+                  v-for="field in (recordDetailFields.get(record.id) || [])"
+                  :key="field.key"
+                  class="min-w-0 bg-background/55 px-3 py-2"
+                  :data-carlog-detail-field="field.key"
+                >
+                  <dt class="text-[10px] font-bold text-muted-foreground" data-carlog-detail-label>{{ field.label }}</dt>
+                  <dd class="mt-0.5 break-words text-xs font-semibold leading-5 text-foreground" data-carlog-detail-value>{{ field.value }}</dd>
+                </div>
+              </dl>
+              <p v-if="record.note" class="mt-3 flex gap-2 text-xs leading-5 text-muted-foreground">
+                <span class="shrink-0 font-bold text-foreground/55">{{ categoryMeta(record.category).noteLabel }}</span>
+                <span class="min-w-0 whitespace-pre-line break-words">{{ record.note }}</span>
+              </p>
             </article>
           </div>
         </section>
@@ -280,12 +410,12 @@
         </div>
 
         <label class="block">
-          <span class="modal-label">项目 / 内容 <span class="text-rose-500">*</span></span>
+          <span class="modal-label" data-carlog-title-label>{{ formMeta.titleLabel }} <span class="text-rose-500">*</span></span>
           <input
             v-model="form.title"
             class="modal-field mt-1.5"
             maxlength="60"
-            placeholder="如：更换机油、补胎、年检"
+            :placeholder="formMeta.titlePlaceholder"
             autocomplete="off"
             data-carlog-title
           />
@@ -315,7 +445,7 @@
 
         <div class="grid gap-3 sm:grid-cols-2">
           <label class="block">
-            <span class="modal-label">里程 <small>公里（km）</small></span>
+            <span class="modal-label" data-carlog-mileage-label>{{ formMeta.mileageLabel }} <small>公里（km）</small></span>
             <input
               v-model="form.mileage"
               class="modal-field mt-1.5"
@@ -345,23 +475,23 @@
 
         <div class="grid gap-3 sm:grid-cols-2">
           <label class="block">
-            <span class="modal-label">耗材 / 配件 <small>可选</small></span>
+            <span class="modal-label" data-carlog-parts-label>{{ formMeta.partsLabel }} <small>可选</small></span>
             <input
               v-model="form.parts"
               class="modal-field mt-1.5"
               maxlength="120"
-              placeholder="如：机油 4L、机滤、轮胎 ×2"
+              :placeholder="formMeta.partsPlaceholder"
               autocomplete="off"
               data-carlog-parts
             />
           </label>
           <label class="block">
-            <span class="modal-label">商家 / 地点 <small>可选</small></span>
+            <span class="modal-label" data-carlog-shop-label>{{ formMeta.shopLabel }} <small>可选</small></span>
             <input
               v-model="form.shop"
               class="modal-field mt-1.5"
               maxlength="60"
-              placeholder="如：4S 店、维修厂"
+              :placeholder="formMeta.shopPlaceholder"
               autocomplete="off"
               data-carlog-shop
             />
@@ -369,13 +499,13 @@
         </div>
 
         <label class="block">
-          <span class="modal-label">备注 <small>可选</small></span>
+          <span class="modal-label" data-carlog-note-label>{{ formMeta.noteLabel }} <small>可选</small></span>
           <textarea
             v-model="form.note"
             class="modal-field mt-1.5 min-h-[76px] resize-y"
             maxlength="500"
             rows="2"
-            placeholder="例如：下次 18000 km 保养"
+            :placeholder="formMeta.notePlaceholder"
             data-carlog-note
           ></textarea>
         </label>
@@ -424,6 +554,26 @@ import {
   type CarRecordCategory,
   type CarRecordInput,
 } from '../api/carlog'
+import { getAllConfigs, updateConfig } from '../api/config'
+
+type CarDetailFieldKey = 'mileage' | 'parts' | 'shop'
+
+interface CarDetailField {
+  key: CarDetailFieldKey
+  label: string
+  value: string
+}
+
+interface MaintenanceRow {
+  vehicle: string
+  baseMileage: number
+  baseDate: string
+  currentMileage: number
+  interval: number
+  nextMileage: number
+  remaining: number
+  hasBase: boolean
+}
 
 interface CategoryMeta {
   label: string
@@ -431,6 +581,16 @@ interface CategoryMeta {
   badge: string
   dot: string
   icon: string
+  titleLabel: string
+  titlePlaceholder: string
+  mileageLabel: string
+  partsLabel: string
+  partsPlaceholder: string
+  shopLabel: string
+  shopPlaceholder: string
+  noteLabel: string
+  notePlaceholder: string
+  detailOrder: CarDetailFieldKey[]
 }
 
 const CATEGORY_ORDER: CarRecordCategory[] = [
@@ -444,6 +604,16 @@ const CATEGORY_META: Record<CarRecordCategory, CategoryMeta> = {
     tone: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300',
     badge: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
     dot: 'bg-emerald-500',
+    titleLabel: '保养项目',
+    titlePlaceholder: '如：更换机油、机滤',
+    mileageLabel: '保养里程',
+    partsLabel: '耗材',
+    partsPlaceholder: '如：机油 4L、机滤',
+    shopLabel: '门店',
+    shopPlaceholder: '如：4S 店、维修厂',
+    noteLabel: '保养备注',
+    notePlaceholder: '例如：下次 18000 km 保养',
+    detailOrder: ['mileage', 'parts', 'shop'],
     icon: '<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3.2c2.6 3.3 5.2 5.9 5.2 9.2a5.2 5.2 0 0 1-10.4 0c0-3.3 2.6-5.9 5.2-9.2Z" stroke-width="1.7" stroke-linejoin="round"/><path d="M9.4 13.6c.3 1.3 1.3 2.2 2.6 2.3" stroke-width="1.7" stroke-linecap="round"/></svg>',
   },
   repair: {
@@ -451,6 +621,16 @@ const CATEGORY_META: Record<CarRecordCategory, CategoryMeta> = {
     tone: 'bg-blue-500/12 text-blue-600 dark:text-blue-300',
     badge: 'bg-blue-500/12 text-blue-700 dark:text-blue-300',
     dot: 'bg-blue-500',
+    titleLabel: '维修项目',
+    titlePlaceholder: '如：补胎、更换刹车片',
+    mileageLabel: '维修里程',
+    partsLabel: '更换配件',
+    partsPlaceholder: '如：补胎片、刹车片',
+    shopLabel: '维修门店',
+    shopPlaceholder: '如：路边维修店、4S 店',
+    noteLabel: '故障 / 维修说明',
+    notePlaceholder: '例如：右前轮异响',
+    detailOrder: ['mileage', 'parts', 'shop'],
     icon: '<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14.5 6.5a4 4 0 0 0 5.2 5.2L11 20.4a2.3 2.3 0 0 1-3.3-3.3l8.7-8.7a4 4 0 0 0-1.9-1.9Z" stroke-width="1.7" stroke-linejoin="round"/><path d="M6.5 4.5 9 7 7.5 8.5 5 6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   },
   modification: {
@@ -458,6 +638,16 @@ const CATEGORY_META: Record<CarRecordCategory, CategoryMeta> = {
     tone: 'bg-violet-500/12 text-violet-600 dark:text-violet-300',
     badge: 'bg-violet-500/12 text-violet-700 dark:text-violet-300',
     dot: 'bg-violet-500',
+    titleLabel: '改装项目',
+    titlePlaceholder: '如：加装行车记录仪',
+    mileageLabel: '施工里程',
+    partsLabel: '改装配件',
+    partsPlaceholder: '如：记录仪、脚垫',
+    shopLabel: '施工门店',
+    shopPlaceholder: '如：改装店',
+    noteLabel: '改装说明',
+    notePlaceholder: '例如：接线方式、注意事项',
+    detailOrder: ['mileage', 'parts', 'shop'],
     icon: '<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 7h6M14 7h6M4 12h10M18 12h2M4 17h3M11 17h9" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="7" r="2" stroke-width="1.7"/><circle cx="16" cy="12" r="2" stroke-width="1.7"/><circle cx="9" cy="17" r="2" stroke-width="1.7"/></svg>',
   },
   inspection: {
@@ -465,6 +655,16 @@ const CATEGORY_META: Record<CarRecordCategory, CategoryMeta> = {
     tone: 'bg-amber-500/12 text-amber-600 dark:text-amber-300',
     badge: 'bg-amber-500/12 text-amber-700 dark:text-amber-300',
     dot: 'bg-amber-500',
+    titleLabel: '审车项目',
+    titlePlaceholder: '如：年检、上线检测',
+    mileageLabel: '审车里程',
+    partsLabel: '送检材料',
+    partsPlaceholder: '如：行驶证、交强险保单',
+    shopLabel: '检测站',
+    shopPlaceholder: '如：机动车检测站',
+    noteLabel: '检测备注',
+    notePlaceholder: '例如：下次年检时间、检测结果',
+    detailOrder: ['shop', 'parts', 'mileage'],
     icon: '<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="5" y="4.5" width="14" height="16" rx="2" stroke-width="1.7"/><path d="M9 4.5v-.9h6v.9" stroke-width="1.7" stroke-linejoin="round"/><path d="m8.5 13 2.2 2.2 4.5-4.6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   },
   insurance: {
@@ -472,6 +672,16 @@ const CATEGORY_META: Record<CarRecordCategory, CategoryMeta> = {
     tone: 'bg-cyan-500/12 text-cyan-600 dark:text-cyan-300',
     badge: 'bg-cyan-500/12 text-cyan-700 dark:text-cyan-300',
     dot: 'bg-cyan-500',
+    titleLabel: '保险项目',
+    titlePlaceholder: '如：交强险、商业险',
+    mileageLabel: '投保里程',
+    partsLabel: '保单 / 险种',
+    partsPlaceholder: '如：交强险、商业险、保单号',
+    shopLabel: '保险公司',
+    shopPlaceholder: '如：平安、人保',
+    noteLabel: '保障 / 备注',
+    notePlaceholder: '例如：保单号、到期日',
+    detailOrder: ['shop', 'parts', 'mileage'],
     icon: '<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3.5 5 6.2v5c0 4.4 2.8 7.7 7 9.3 4.2-1.6 7-4.9 7-9.3v-5L12 3.5Z" stroke-width="1.7" stroke-linejoin="round"/><path d="m9 11.7 2 2 4-4.1" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   },
   bodywork: {
@@ -479,6 +689,16 @@ const CATEGORY_META: Record<CarRecordCategory, CategoryMeta> = {
     tone: 'bg-rose-500/12 text-rose-600 dark:text-rose-300',
     badge: 'bg-rose-500/12 text-rose-700 dark:text-rose-300',
     dot: 'bg-rose-500',
+    titleLabel: '维修项目',
+    titlePlaceholder: '如：钣金、喷漆、换车灯',
+    mileageLabel: '维修里程',
+    partsLabel: '更换配件',
+    partsPlaceholder: '如：前杠、车灯',
+    shopLabel: '维修门店',
+    shopPlaceholder: '如：钣喷店',
+    noteLabel: '维修说明',
+    notePlaceholder: '例如：事故 / 剐蹭位置',
+    detailOrder: ['mileage', 'parts', 'shop'],
     icon: '<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 15v-2.6L6.6 8h10.8L19 12.4V15" stroke-width="1.7" stroke-linejoin="round"/><path d="M3.5 15h17v2.5H17V16H7v1.5H3.5V15Z" stroke-width="1.7" stroke-linejoin="round"/><path d="M7.4 12.3h9.2" stroke-width="1.7" stroke-linecap="round"/><path d="m17.5 8.5.6-1.6" stroke-width="1.7" stroke-linecap="round"/></svg>',
   },
   decoration: {
@@ -486,6 +706,16 @@ const CATEGORY_META: Record<CarRecordCategory, CategoryMeta> = {
     tone: 'bg-pink-500/12 text-pink-600 dark:text-pink-300',
     badge: 'bg-pink-500/12 text-pink-700 dark:text-pink-300',
     dot: 'bg-pink-500',
+    titleLabel: '装饰项目',
+    titlePlaceholder: '如：贴膜、脚垫、车衣',
+    mileageLabel: '施工里程',
+    partsLabel: '装饰材料',
+    partsPlaceholder: '如：车膜、脚垫',
+    shopLabel: '施工门店',
+    shopPlaceholder: '如：贴膜店、汽配城',
+    noteLabel: '装饰备注',
+    notePlaceholder: '例如：施工师傅、注意事项',
+    detailOrder: ['mileage', 'parts', 'shop'],
     icon: '<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m12 3 1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3Z" stroke-width="1.7" stroke-linejoin="round"/><path d="m18.5 15 .8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" stroke-width="1.5" stroke-linejoin="round"/></svg>',
   },
   other: {
@@ -493,11 +723,28 @@ const CATEGORY_META: Record<CarRecordCategory, CategoryMeta> = {
     tone: 'bg-slate-500/12 text-slate-600 dark:text-slate-300',
     badge: 'bg-slate-500/12 text-slate-700 dark:text-slate-300',
     dot: 'bg-slate-400',
+    titleLabel: '项目 / 内容',
+    titlePlaceholder: '如：洗车、停车费',
+    mileageLabel: '里程',
+    partsLabel: '材料 / 配件',
+    partsPlaceholder: '如：材料、配件',
+    shopLabel: '门店',
+    shopPlaceholder: '如：门店',
+    noteLabel: '备注',
+    notePlaceholder: '补充说明',
+    detailOrder: ['mileage', 'parts', 'shop'],
     icon: '<svg class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor"><circle cx="6.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="17.5" cy="12" r="1.4"/></svg>',
   },
 }
 
 const categoryOptions = CATEGORY_ORDER.map((value) => ({ value, ...CATEGORY_META[value] }))
+
+const DEFAULT_MAINTENANCE_INTERVAL_KM = 5000
+const MIN_MAINTENANCE_INTERVAL_KM = 100
+const MAX_MAINTENANCE_INTERVAL_KM = 99999
+// 按车辆保存固定保养里程：不放进偏好设置 UI，由养车录页内修改；
+// 作为个人配置会随双机同步自动带上。
+const MAINTENANCE_INTERVAL_CONFIG_KEY = 'carlog_maintenance_intervals'
 
 const summaryIcons = {
   total: '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9Z" stroke-width="1.7"/><path d="M4 9h16M15 13h2.2" stroke-width="1.7" stroke-linecap="round"/></svg>',
@@ -519,6 +766,10 @@ const deleteOpen = ref(false)
 const deleting = ref(false)
 const deleteTarget = ref<CarRecord | null>(null)
 const toast = reactive<{ message: string; type: 'success' | 'error' }>({ message: '', type: 'success' })
+const maintenanceIntervals = ref<Record<string, number>>({})
+const intervalDraft = ref(String(DEFAULT_MAINTENANCE_INTERVAL_KM))
+const savingInterval = ref(false)
+const intervalSaved = ref(false)
 
 const today = new Date()
 const currentYear = today.getFullYear()
@@ -573,6 +824,8 @@ function categoryMeta(category: CarRecordCategory): CategoryMeta {
   return CATEGORY_META[category] || CATEGORY_META.other
 }
 
+const formMeta = computed(() => categoryMeta(form.category))
+
 function showToast(message: string, type: 'success' | 'error' = 'success') {
   toast.message = ''
   setTimeout(() => Object.assign(toast, { message, type }), 0)
@@ -583,6 +836,86 @@ function sortRecords(list: CarRecord[]) {
     const dateOrder = String(b.date || '').localeCompare(String(a.date || ''))
     return dateOrder || b.id - a.id
   })
+}
+
+function parseIntervalValue(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null
+  if (typeof raw === 'string' && raw.trim() === '') return null
+  const value = Math.round(Number(raw))
+  if (!Number.isFinite(value)) return null
+  if (value < MIN_MAINTENANCE_INTERVAL_KM || value > MAX_MAINTENANCE_INTERVAL_KM) return null
+  return value
+}
+
+function parseIntervalMap(raw: unknown): Record<string, number> {
+  if (!raw) return {}
+  let data: unknown = raw
+  if (typeof raw === 'string') {
+    try {
+      data = JSON.parse(raw)
+    } catch {
+      return {}
+    }
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return {}
+  const out: Record<string, number> = {}
+  for (const [vehicle, value] of Object.entries(data as Record<string, unknown>)) {
+    const name = String(vehicle || '').trim()
+    const interval = parseIntervalValue(value)
+    if (name && interval !== null) out[name] = interval
+  }
+  return out
+}
+
+function maintenanceIntervalFor(vehicle: string) {
+  return maintenanceIntervals.value[vehicle] ?? DEFAULT_MAINTENANCE_INTERVAL_KM
+}
+
+function latestMileageForVehicle(vehicle: string): CarRecord | null {
+  return records.value.find((record) =>
+    (record.vehicle || '我的车') === vehicle && record.mileage > 0) || null
+}
+
+function latestMaintenanceForVehicle(vehicle: string): CarRecord | null {
+  return records.value.find((record) =>
+    (record.vehicle || '我的车') === vehicle
+    && record.category === 'maintenance'
+    && record.mileage > 0) || null
+}
+
+function maintenanceRowFor(vehicle: string): MaintenanceRow {
+  const base = latestMaintenanceForVehicle(vehicle)
+  const current = latestMileageForVehicle(vehicle)
+  const interval = maintenanceIntervalFor(vehicle)
+  const baseMileage = base?.mileage || 0
+  const currentMileage = current?.mileage || baseMileage
+  const nextMileage = base ? baseMileage + interval : 0
+  return {
+    vehicle,
+    baseMileage,
+    baseDate: base?.date || '',
+    currentMileage,
+    interval,
+    nextMileage,
+    remaining: base ? nextMileage - currentMileage : 0,
+    hasBase: !!base,
+  }
+}
+
+function maintenanceStatus(row: MaintenanceRow) {
+  if (!row.hasBase) {
+    return { text: '待记录保养', tone: 'bg-muted/70 text-muted-foreground' }
+  }
+  if (row.remaining < 0) {
+    return { text: `已超 ${formatMileage(Math.abs(row.remaining))} km`, tone: 'bg-rose-500/12 text-rose-600 dark:text-rose-300' }
+  }
+  if (row.remaining === 0) {
+    return { text: '到保养里程', tone: 'bg-amber-500/12 text-amber-700 dark:text-amber-300' }
+  }
+  if (row.remaining <= 500) {
+    return { text: `还剩 ${formatMileage(row.remaining)} km`, tone: 'bg-amber-500/12 text-amber-700 dark:text-amber-300' }
+  }
+  return { text: `还剩 ${formatMileage(row.remaining)} km`, tone: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300' }
 }
 
 const vehicles = computed(() => {
@@ -597,6 +930,20 @@ const vehicles = computed(() => {
   }
   return out
 })
+
+const reminderVehicle = computed(() => {
+  if (activeVehicle.value !== 'all' && vehicles.value.includes(activeVehicle.value)) {
+    return activeVehicle.value
+  }
+  return vehicles.value[0] || ''
+})
+
+const maintenanceMode = computed<'list' | 'detail'>(() =>
+  activeVehicle.value === 'all' && vehicles.value.length > 1 ? 'list' : 'detail')
+
+const maintenanceRows = computed(() => vehicles.value.map((vehicle) => maintenanceRowFor(vehicle)))
+
+const reminderDetail = computed(() => maintenanceRowFor(reminderVehicle.value))
 
 const vehicleScopedRecords = computed(() => records.value.filter((record) =>
   activeVehicle.value === 'all' || (record.vehicle || '我的车') === activeVehicle.value,
@@ -696,6 +1043,29 @@ const groupedRecords = computed(() => {
   return groups
 })
 
+function buildDetailFields(record: CarRecord): CarDetailField[] {
+  const meta = categoryMeta(record.category)
+  const labels: Record<CarDetailFieldKey, string> = {
+    mileage: meta.mileageLabel,
+    parts: meta.partsLabel,
+    shop: meta.shopLabel,
+  }
+  const values: Record<CarDetailFieldKey, string> = {
+    mileage: record.mileage > 0 ? `${formatMileage(record.mileage)} km` : '',
+    parts: record.parts || '',
+    shop: record.shop || '',
+  }
+  return meta.detailOrder
+    .map((key) => ({ key, label: labels[key], value: values[key] }))
+    .filter((field) => field.value)
+}
+
+const recordDetailFields = computed(() => {
+  const map = new Map<number, CarDetailField[]>()
+  for (const record of records.value) map.set(record.id, buildDetailFields(record))
+  return map
+})
+
 const vehicleMileageHint = computed(() => {
   if (editingId.value !== null) return ''
   const vehicle = form.vehicle.trim() || '我的车'
@@ -721,6 +1091,15 @@ watch(categoryFilters, (filters) => {
   }
 })
 
+watch([reminderVehicle, maintenanceIntervals], () => {
+  intervalSaved.value = false
+  if (!reminderVehicle.value) {
+    intervalDraft.value = String(DEFAULT_MAINTENANCE_INTERVAL_KM)
+    return
+  }
+  intervalDraft.value = String(maintenanceIntervalFor(reminderVehicle.value))
+}, { immediate: true, deep: true })
+
 function resetFilters() {
   activeVehicle.value = 'all'
   activeCategory.value = 'all'
@@ -743,6 +1122,56 @@ async function loadRecords() {
   }
 }
 
+async function loadMaintenanceIntervals() {
+  try {
+    const res = await getAllConfigs()
+    if (res.data?.code === 0) {
+      maintenanceIntervals.value = parseIntervalMap(res.data.data?.[MAINTENANCE_INTERVAL_CONFIG_KEY])
+    }
+  } catch {
+    /* 读取失败时使用默认的 5,000 km，不阻断养车录 */
+  }
+}
+
+async function saveMaintenanceInterval() {
+  if (savingInterval.value) return
+  const vehicle = reminderVehicle.value
+  if (!vehicle) return
+  const previous = maintenanceIntervalFor(vehicle)
+  const parsed = parseIntervalValue(intervalDraft.value)
+  if (parsed === null) {
+    intervalDraft.value = String(previous)
+    showToast(`固定保养里程请填写 ${MIN_MAINTENANCE_INTERVAL_KM}～${MAX_MAINTENANCE_INTERVAL_KM} 公里`, 'error')
+    return
+  }
+  if (parsed === previous) {
+    intervalDraft.value = String(previous)
+    return
+  }
+
+  const before = { ...maintenanceIntervals.value }
+  maintenanceIntervals.value = { ...maintenanceIntervals.value, [vehicle]: parsed }
+  savingInterval.value = true
+  intervalSaved.value = false
+  try {
+    const res = await updateConfig(MAINTENANCE_INTERVAL_CONFIG_KEY, JSON.stringify(maintenanceIntervals.value))
+    if (res.data?.code !== 0) {
+      maintenanceIntervals.value = before
+      intervalDraft.value = String(previous)
+      showToast(res.data?.message || '保存固定保养里程失败', 'error')
+      return
+    }
+    intervalSaved.value = true
+    window.setTimeout(() => { intervalSaved.value = false }, 2000)
+  } catch (err: any) {
+    maintenanceIntervals.value = before
+    intervalDraft.value = String(previous)
+    showToast(err?.response?.data?.message || '保存固定保养里程失败', 'error')
+  } finally {
+    savingInterval.value = false
+  }
+}
+
 function resetForm(category: CarRecordCategory) {
   Object.assign(form, {
     vehicle: activeVehicle.value !== 'all' ? activeVehicle.value : (vehicles.value[0] || '我的车'),
@@ -757,11 +1186,16 @@ function resetForm(category: CarRecordCategory) {
   })
 }
 
-function openCreate() {
+function openCreateFor(category: CarRecordCategory, vehicle = '') {
   editingId.value = null
   formError.value = ''
-  resetForm(activeCategory.value === 'all' ? 'maintenance' : activeCategory.value)
+  resetForm(category)
+  if (vehicle) form.vehicle = vehicle
   formOpen.value = true
+}
+
+function openCreate() {
+  openCreateFor(activeCategory.value === 'all' ? 'maintenance' : activeCategory.value)
 }
 
 function openEdit(record: CarRecord) {
@@ -890,7 +1324,10 @@ async function confirmDelete() {
   }
 }
 
-onMounted(() => { void loadRecords() })
+onMounted(() => {
+  void loadRecords()
+  void loadMaintenanceIntervals()
+})
 </script>
 
 <style scoped>
@@ -900,5 +1337,8 @@ onMounted(() => { void loadRecords() })
 }
 .carlog-filter-scroll::-webkit-scrollbar {
   display: none;
+}
+.carlog-detail-grid {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
 }
 </style>
