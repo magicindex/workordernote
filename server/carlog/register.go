@@ -27,4 +27,7 @@ func RegisterRoutes(auth *gin.RouterGroup, db *gorm.DB) {
 	group.POST("/records", handleCreateRecord(db))
 	group.PATCH("/records/:id", handleUpdateRecord(db))
 	group.DELETE("/records/:id", handleDeleteRecord(db))
+	group.POST("/vehicles", handleAddVehicle(db))
+	group.POST("/vehicles/rename", handleRenameVehicle(db))
+	group.POST("/vehicles/delete", handleDeleteVehicle(db))
 }

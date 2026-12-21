@@ -59,6 +59,13 @@ const clickSel = (page, selector) => page.evaluate((s) => {
   document.querySelector(s)?.click();
 }, selector);
 
+const clickVehicleSwitch = (page, vehicle) => page.evaluate((value) => {
+  const btn = [...document.querySelectorAll('[data-carlog-vehicle-switch]')]
+    .find((el) => el.getAttribute('data-carlog-vehicle-switch') === value);
+  btn?.click();
+  return !!btn;
+}, vehicle);
+
 const waitSel = async (page, selector, timeout = 10000) => {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -189,7 +196,8 @@ async function dismissAlerts(page) {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await waitSel(page, '[data-carlog-page]', 10000);
       await sleep(700);
-      await setField(page, '[data-carlog-vehicle-filter]', VEHICLE);
+      await waitSel(page, '[data-carlog-vehicle-switcher]', 10000);
+      await clickVehicleSwitch(page, VEHICLE);
       await sleep(400);
       check('按车辆筛选后只有这辆车的 2 条', (await page.$$('[data-carlog-record]')).length === 2
         && (await textOf(page, '[data-carlog-filter-count]')).includes('2 笔'));
@@ -303,12 +311,8 @@ async function dismissAlerts(page) {
       await page.goto(`${BASE}/admin/carlog`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await waitSel(page, '[data-carlog-page]', 8000);
       await sleep(600);
-      await page.evaluate((vehicle) => {
-        const select = document.querySelector('[data-carlog-vehicle-filter]');
-        if (!select) return;
-        select.value = vehicle;
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      }, VEHICLE).catch(() => {});
+      await waitSel(page, '[data-carlog-vehicle-switcher]', 8000);
+      await clickVehicleSwitch(page, VEHICLE).catch(() => false);
       await sleep(500);
       const shotDir = path.join(__dirname, '..', 'tmp');
       fs.mkdirSync(shotDir, { recursive: true });

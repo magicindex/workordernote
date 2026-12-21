@@ -42,3 +42,15 @@ export function updateCarRecord(id: number, payload: CarRecordInput) {
 export function deleteCarRecord(id: number) {
   return request.delete(`/api/carlog/records/${id}`)
 }
+
+export function addCarVehicle(name: string) {
+  return request.post('/api/carlog/vehicles', { name })
+}
+
+export function renameCarVehicle(from: string, to: string) {
+  return request.post('/api/carlog/vehicles/rename', { from, to })
+}
+
+export function deleteCarVehicle(name: string) {
+  return request.post('/api/carlog/vehicles/delete', { name })
+}

@@ -225,3 +225,110 @@ func TestCarRecordListOrder(t *testing.T) {
 		t.Fatalf("列表应按日期倒序、同日期新记录在前，实际 %v，期望 %v", got, want)
 	}
 }
+
+func vehicleListConfig(t *testing.T, db *gorm.DB, userID uint) []string {
+	t.Helper()
+	raw, err := sysconfig.GetConfig(db, VehicleListConfigKey, userID)
+	if err != nil {
+		t.Fatalf("读取车辆列表配置失败：%v", err)
+	}
+	var list []string
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		t.Fatalf("车辆列表配置不是 JSON 数组：%q", raw)
+	}
+	return list
+}
+
+func TestVehicleManagement(t *testing.T) {
+	db := newTestDB(t)
+	if err := sysconfig.UpdateConfig(db, VehicleListConfigKey, `["朗逸1V122"]`, 7); err != nil {
+		t.Fatalf("seed vehicle list: %v", err)
+	}
+	if err := sysconfig.UpdateConfig(db, MaintenanceIntervalConfigKey, `{"朗逸1V122":6000}`, 7); err != nil {
+		t.Fatalf("seed intervals: %v", err)
+	}
+
+	create := func(vehicle, title, date string, userID uint) {
+		t.Helper()
+		status, parsed := call(t, handleCreateRecord(db), http.MethodPost, fmt.Sprintf(`{
+			"vehicle": %q, "category": "maintenance", "title": %q, "date": %q, "mileage": 10000
+		}`, vehicle, title, date), userID, nil)
+		if status != http.StatusOK {
+			t.Fatalf("造记录失败：%d（%v）", status, parsed)
+		}
+	}
+	create("朗逸1V122", "保养一", "2026-12-01", 7)
+	create("朗逸1V122", "保养二", "2026-12-02", 7)
+	create("朗逸1V122", "别人的车", "2026-12-03", 8)
+
+	// 添加车辆；重复名称（包括和记录里已有的名称撞名）都拒绝。
+	status, parsed := call(t, handleAddVehicle(db), http.MethodPost, `{"name":" 新车 "}`, 7, nil)
+	if status != http.StatusOK || parsed["code"].(float64) != 0 {
+		t.Fatalf("添加车辆应成功：%d（%v）", status, parsed)
+	}
+	if got := vehicleListConfig(t, db, 7); fmt.Sprint(got) != fmt.Sprint([]string{"朗逸1V122", "新车"}) {
+		t.Fatalf("添加后的车辆列表不对：%v", got)
+	}
+	for _, body := range []string{`{"name":"新车"}`, `{"name":"朗逸1V122"}`, `{"name":"  "}`} {
+		if status, parsed := call(t, handleAddVehicle(db), http.MethodPost, body, 7, nil); status != http.StatusBadRequest {
+			t.Fatalf("重复/非法车辆名应返回 400：%s → %d（%v）", body, status, parsed)
+		}
+	}
+
+	// 重命名：名下记录、车辆列表、保养间隔一起搬；另一个账号不受影响。
+	status, parsed = call(t, handleRenameVehicle(db), http.MethodPost,
+		`{"from":"朗逸1V122","to":"朗逸改名"}`, 7, nil)
+	if status != http.StatusOK || parsed["code"].(float64) != 0 {
+		t.Fatalf("重命名应成功：%d（%v）", status, parsed)
+	}
+	if got := vehicleListConfig(t, db, 7); fmt.Sprint(got) != fmt.Sprint([]string{"新车", "朗逸改名"}) {
+		t.Fatalf("重命名后的车辆列表不对：%v", got)
+	}
+	var renamed int64
+	if err := db.Model(&CarRecord{}).Where("user_id = ? AND vehicle = ?", 7, "朗逸改名").Count(&renamed).Error; err != nil {
+		t.Fatalf("统计改名记录失败：%v", err)
+	}
+	if renamed != 2 {
+		t.Fatalf("用户 7 的 2 条记录应改成新名称，实际 %d", renamed)
+	}
+	var other int64
+	if err := db.Model(&CarRecord{}).Where("user_id = ? AND vehicle = ?", 8, "朗逸1V122").Count(&other).Error; err != nil {
+		t.Fatalf("统计别人记录失败：%v", err)
+	}
+	if other != 1 {
+		t.Fatalf("用户 8 的同名车辆不应被改到，实际 %d", other)
+	}
+	rawIntervals, err := sysconfig.GetConfig(db, MaintenanceIntervalConfigKey, 7)
+	if err != nil {
+		t.Fatalf("读取重命名后的间隔失败：%v", err)
+	}
+	if !strings.Contains(rawIntervals, `"朗逸改名":6000`) || strings.Contains(rawIntervals, `"朗逸1V122"`) {
+		t.Fatalf("保养间隔应随车辆名称一起搬：%s", rawIntervals)
+	}
+
+	// 重命名撞名 / 不存在的车辆。
+	if status, _ := call(t, handleRenameVehicle(db), http.MethodPost,
+		`{"from":"朗逸改名","to":"新车"}`, 7, nil); status != http.StatusBadRequest {
+		t.Fatalf("重命名到已存在的车辆应返回 400，实际 %d", status)
+	}
+	if status, _ := call(t, handleRenameVehicle(db), http.MethodPost,
+		`{"from":"不存在","to":"随便"}`, 7, nil); status != http.StatusNotFound {
+		t.Fatalf("重命名不存在的车辆应返回 404，实际 %d", status)
+	}
+
+	// 有记录的车不能删除；没有记录的管理车辆可以删除。
+	if status, parsed := call(t, handleDeleteVehicle(db), http.MethodPost, `{"name":"朗逸改名"}`, 7, nil); status != http.StatusBadRequest ||
+		!strings.Contains(parsed["message"].(string), "2 条记录") {
+		t.Fatalf("有记录的车应拒绝删除并说明数量：%d（%v）", status, parsed)
+	}
+	if status, parsed := call(t, handleDeleteVehicle(db), http.MethodPost, `{"name":"新车"}`, 7, nil); status != http.StatusOK ||
+		parsed["code"].(float64) != 0 {
+		t.Fatalf("删除空车辆应成功：%d（%v）", status, parsed)
+	}
+	if got := vehicleListConfig(t, db, 7); fmt.Sprint(got) != fmt.Sprint([]string{"朗逸改名"}) {
+		t.Fatalf("删除后的车辆列表不对：%v", got)
+	}
+	if status, _ := call(t, handleDeleteVehicle(db), http.MethodPost, `{"name":"不存在"}`, 7, nil); status != http.StatusNotFound {
+		t.Fatalf("删除不存在的车辆应返回 404，实际 %d", status)
+	}
+}

@@ -69,6 +69,13 @@ const setField = (page, selector, value) => page.evaluate(({ selector, value }) 
 
 const clickSel = (page, selector) => page.evaluate((s) => document.querySelector(s)?.click(), selector);
 
+const clickVehicleSwitch = (page, vehicle) => page.evaluate((value) => {
+  const btn = [...document.querySelectorAll('[data-carlog-vehicle-switch]')]
+    .find((el) => el.getAttribute('data-carlog-vehicle-switch') === value);
+  btn?.click();
+  return !!btn;
+}, vehicle);
+
 const textOf = (page, selector) => page.$eval(selector, (el) => (el.textContent || '').trim()).catch(() => '');
 
 const waitSel = async (page, selector, timeout = 10000) => {
@@ -175,8 +182,10 @@ const parseMap = (raw) => {
       check('点保养提醒里的车辆后进入该车详情',
         await waitFor(page, () => document.querySelector('[data-carlog-maintenance]')?.getAttribute('data-carlog-maintenance-mode') === 'detail', { timeout: 8000 }));
       await sleep(400);
-      check('车辆筛选切到 A 车',
-        await page.$eval('[data-carlog-vehicle-filter]', (el) => el.value).catch(() => '') === VEHICLE_A);
+      check('顶部车辆切换条切到 A 车',
+        await page.evaluate((value) => [...document.querySelectorAll('[data-carlog-vehicle-switch]')]
+          .find((el) => el.getAttribute('data-carlog-vehicle-switch') === value)
+          ?.getAttribute('aria-pressed') === 'true', VEHICLE_A));
       check('A 车下一次保养里程显示 15,000 km',
         (await textOf(page, '[data-carlog-next-maintenance]')).includes('15,000'),
         await textOf(page, '[data-carlog-next-maintenance]'));
@@ -254,7 +263,7 @@ const parseMap = (raw) => {
           && (await textOf(page, '[data-carlog-next-maintenance]')).includes('16,000'),
         `${await textOf(page, '[data-carlog-next-maintenance]')} / ${await page.$eval('[data-carlog-maintenance-interval]', (el) => el.value).catch(() => '')}`);
 
-      await setField(page, '[data-carlog-vehicle-filter]', VEHICLE_C);
+      await clickVehicleSwitch(page, VEHICLE_C);
       await sleep(400);
       check('切到没有保养记录的 C 车后出现「记一笔保养」入口',
         await waitFor(page, () => !!document.querySelector('[data-carlog-maintenance-add]'), { timeout: 8000 }));

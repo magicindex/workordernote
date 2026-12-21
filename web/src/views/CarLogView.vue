@@ -2,9 +2,17 @@
   <div class="page-container mx-auto max-w-6xl animate-fade-in" data-carlog-page>
     <PageHeader
       title="养车录"
-      description="记录保养、维修、改装、保险等花费；按车辆看下一次保养里程，里程与耗材一目了然。"
+      description="多辆车分开记录；保养、维修、改装、保险等花费和下一次保养里程一目了然。"
     >
       <template #actions>
+        <button type="button" class="btn-secondary !h-9 !px-3 text-xs" data-carlog-manage-vehicles @click="openVehicleManager">
+          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M5 15v-2.6L6.6 8h10.8L19 12.4V15" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M3.5 15h17v2.5H17V16H7v1.5H3.5V15Z" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M6.8 8 6 5.5h5.2M17.2 8l.8-2.5h-3" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+          车辆管理
+        </button>
         <button type="button" class="btn-primary !h-9 !px-4 text-xs" data-carlog-add @click="openCreate">
           ＋ 记一笔
         </button>
@@ -31,6 +39,50 @@
     </template>
 
     <template v-else>
+      <section
+        v-if="vehicles.length > 1"
+        class="surface mt-4 flex items-center gap-2 rounded-2xl p-2 sm:p-2.5"
+        data-carlog-vehicle-switcher
+      >
+        <span class="hidden shrink-0 pl-1 text-[11px] font-bold text-muted-foreground sm:inline">车辆</span>
+        <div class="carlog-filter-scroll flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+          <button
+            type="button"
+            class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition"
+            :class="activeVehicle === 'all'
+              ? 'border-brand-500/40 bg-brand-500/10 text-brand-700 shadow-sm dark:text-brand-200'
+              : 'border-border/60 bg-background/40 text-muted-foreground hover:border-brand-500/30 hover:bg-muted/60 hover:text-foreground'"
+            :aria-pressed="activeVehicle === 'all'"
+            data-carlog-vehicle-switch="all"
+            @click="activeVehicle = 'all'"
+          >全部车辆</button>
+          <button
+            v-for="vehicle in vehicles"
+            :key="`switch-${vehicle}`"
+            type="button"
+            class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition"
+            :class="activeVehicle === vehicle
+              ? 'border-brand-500/40 bg-brand-500/10 text-brand-700 shadow-sm dark:text-brand-200'
+              : 'border-border/60 bg-background/40 text-muted-foreground hover:border-brand-500/30 hover:bg-muted/60 hover:text-foreground'"
+            :aria-pressed="activeVehicle === vehicle"
+            :data-carlog-vehicle-switch="vehicle"
+            @click="activeVehicle = vehicle"
+          >
+            <svg viewBox="0 0 24 24" class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" aria-hidden="true">
+              <path d="M5 15v-2.6L6.6 8h10.8L19 12.4V15" stroke-width="1.7" stroke-linejoin="round"/>
+              <path d="M3.5 15h17v2.5H17V16H7v1.5H3.5V15Z" stroke-width="1.7" stroke-linejoin="round"/>
+            </svg>
+            <span class="max-w-[11rem] truncate">{{ vehicle }}</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          class="btn-secondary shrink-0 !h-8 !px-3 text-[11px]"
+          data-carlog-manage-vehicles-switcher
+          @click="openVehicleManager"
+        >管理</button>
+      </section>
+
       <section class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4" data-carlog-summary>
         <div
           v-for="card in summaryCards"
@@ -54,29 +106,7 @@
         <div class="grid gap-4 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-5">
           <div class="flex min-w-0 flex-col justify-center gap-3 lg:border-r lg:border-border/50 lg:pr-5">
             <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-              <span class="whitespace-nowrap text-[11px] font-bold text-muted-foreground">车辆</span>
-              <label v-if="vehicles.length > 1" class="min-w-0">
-                <span class="sr-only">按车辆筛选</span>
-                <select
-                  v-model="activeVehicle"
-                  class="compact-input !h-8 !w-auto min-w-[8rem] max-w-[13rem]"
-                  aria-label="按车辆筛选"
-                  data-carlog-vehicle-filter
-                >
-                  <option value="all">全部车辆</option>
-                  <option v-for="vehicle in vehicles" :key="vehicle" :value="vehicle">{{ vehicle }}</option>
-                </select>
-              </label>
-              <span
-                v-else
-                class="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-1.5 text-xs font-bold text-foreground"
-              >
-                <svg viewBox="0 0 24 24" class="h-3.5 w-3.5 shrink-0 text-muted-foreground" fill="none" stroke="currentColor" aria-hidden="true">
-                  <path d="M5 15v-2.6L6.6 8h10.8L19 12.4V15" stroke-width="1.7" stroke-linejoin="round"/>
-                  <path d="M3.5 15h17v2.5H17V16H7v1.5H3.5V15Z" stroke-width="1.7" stroke-linejoin="round"/>
-                </svg>
-                <span class="truncate">{{ vehicles[0] }}</span>
-              </span>
+              <span class="whitespace-nowrap text-[11px] font-bold text-muted-foreground">类型筛选</span>
               <span class="rounded-full bg-muted/50 px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground" data-carlog-filter-count>当前筛选 {{ filteredRecords.length }} 笔</span>
               <button
                 v-if="hasActiveFilters"
@@ -258,7 +288,9 @@
             <path d="M7.4 12.3h9.2" stroke-width="1.7" stroke-linecap="round"/>
           </svg>
         </span>
-        <h2 class="mt-3 text-base font-extrabold text-foreground">还没有养车记录</h2>
+        <h2 class="mt-3 text-base font-extrabold text-foreground">
+          {{ activeVehicle !== 'all' ? `「${activeVehicle}」还没有记录` : '还没有养车记录' }}
+        </h2>
         <p class="mt-1 text-sm text-muted-foreground">保养、维修、改装、审车、保险、修车、装饰都可以记一笔。</p>
         <div class="mt-3 flex flex-wrap justify-center gap-1.5" aria-hidden="true">
           <span
@@ -270,6 +302,21 @@
           </span>
         </div>
         <button type="button" class="btn-primary mt-5 !h-9 !px-4 text-xs" @click="openCreate">＋ 记第一笔</button>
+      </div>
+
+      <div
+        v-else-if="!vehicleScopedRecords.length"
+        class="surface mt-4 rounded-2xl px-4 py-9 text-center"
+        data-carlog-vehicle-empty
+      >
+        <p class="text-sm font-bold text-foreground">「{{ activeVehicle }}」还没有记录</p>
+        <p class="mx-auto mt-1 max-w-md text-xs leading-5 text-muted-foreground">
+          记一笔保养、维修或花费后，这辆车的统计和下一次保养就会出现在这里。
+        </p>
+        <div class="mt-3 flex flex-wrap justify-center gap-2">
+          <button type="button" class="btn-primary !h-9 !px-4 text-xs" data-carlog-vehicle-empty-add @click="openCreate">＋ 记一笔</button>
+          <button type="button" class="btn-secondary !h-9 !px-4 text-xs" @click="activeVehicle = 'all'">查看全部车辆</button>
+        </div>
       </div>
 
       <div
@@ -523,6 +570,115 @@
       </form>
     </Modal>
 
+    <Modal v-model="vehicleManagerOpen" title="车辆管理" size="lg">
+      <div class="space-y-4" data-carlog-vehicle-manager>
+        <form class="flex flex-col gap-2 sm:flex-row sm:items-center" @submit.prevent="addVehicle">
+          <label class="min-w-0 sm:flex-1">
+            <span class="sr-only">车辆名称</span>
+            <input
+              v-model="newVehicleName"
+              class="modal-field"
+              maxlength="30"
+              placeholder="输入车辆名称，如：朗逸1V122"
+              :disabled="vehicleBusy"
+              data-carlog-vehicle-add-input
+            />
+          </label>
+          <button
+            type="submit"
+            class="btn-primary !h-10 !px-4 text-xs self-start sm:self-auto"
+            :disabled="vehicleBusy"
+            data-carlog-vehicle-add-submit
+          >＋ 添加车辆</button>
+        </form>
+        <p class="text-[11px] leading-5 text-muted-foreground">
+          重命名会同步更新名下记录；删除前需要先删掉该车的记录。固定保养里程可在主面板切换到车辆后修改。
+        </p>
+        <p
+          v-if="vehicleActionError"
+          class="rounded-xl bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-600 dark:text-rose-300"
+          role="alert"
+          data-carlog-vehicle-manager-error
+        >{{ vehicleActionError }}</p>
+        <div v-if="vehicleRows.length" class="max-h-[360px] space-y-2 overflow-y-auto pr-1" data-carlog-vehicle-list>
+          <div
+            v-for="row in vehicleRows"
+            :key="`manager-${row.vehicle}`"
+            class="rounded-xl border p-3"
+            :class="activeVehicle === row.vehicle ? 'border-brand-500/40 bg-brand-500/[.05]' : 'border-border/60 bg-background/40'"
+            :data-carlog-vehicle-row="row.vehicle"
+            :data-carlog-vehicle-row-active="activeVehicle === row.vehicle ? 'true' : 'false'"
+            :data-carlog-vehicle-record-count="row.recordCount"
+          >
+            <template v-if="renamingVehicle === row.vehicle">
+              <form class="flex flex-col gap-2 sm:flex-row sm:items-center" @submit.prevent="submitRenameVehicle">
+                <label class="min-w-0 sm:flex-1">
+                  <span class="sr-only">新的车辆名称</span>
+                  <input
+                    v-model="renameVehicleDraft"
+                    class="modal-field !h-9"
+                    maxlength="30"
+                    :disabled="vehicleBusy"
+                    data-carlog-vehicle-rename-input
+                  />
+                </label>
+                <div class="flex items-center gap-2 self-start sm:self-auto">
+                  <button type="submit" class="btn-primary !h-9 !px-3 text-xs" :disabled="vehicleBusy" data-carlog-vehicle-rename-save>保存</button>
+                  <button type="button" class="btn-ghost !h-9 !px-3 text-xs" :disabled="vehicleBusy" data-carlog-vehicle-rename-cancel @click="cancelRenameVehicle">取消</button>
+                </div>
+              </form>
+            </template>
+            <template v-else>
+              <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="truncate text-sm font-extrabold text-foreground">{{ row.vehicle }}</span>
+                    <span v-if="activeVehicle === row.vehicle" class="rounded-full bg-brand-500/12 px-2 py-0.5 text-[10px] font-bold text-brand-700 dark:text-brand-200">当前查看</span>
+                  </div>
+                  <p class="mt-1 text-[11px] text-muted-foreground">
+                    {{ row.recordCount }} 条记录 · 累计 {{ formatYuan(row.totalCents) }}
+                  </p>
+                  <p class="mt-0.5 text-[11px] leading-5 text-muted-foreground">
+                    当前里程 {{ row.currentMileage ? `${formatMileage(row.currentMileage)} km` : '—' }}
+                    · 下一次保养 {{ row.hasBase ? `${formatMileage(row.nextMileage)} km` : '—' }}
+                    <template v-if="row.hasBase"> · 固定 {{ formatMileage(row.interval) }} km</template>
+                  </p>
+                </div>
+                <div class="flex shrink-0 flex-wrap items-center justify-end gap-1 self-end sm:self-auto">
+                  <button
+                    v-if="activeVehicle !== row.vehicle"
+                    type="button"
+                    class="btn-secondary !h-8 !px-2.5 text-[11px]"
+                    :data-carlog-vehicle-row-switch="row.vehicle"
+                    @click="switchVehicle(row.vehicle)"
+                  >切换</button>
+                  <button
+                    type="button"
+                    class="btn-ghost !h-8 !px-2.5 text-[11px]"
+                    :disabled="vehicleBusy"
+                    :data-carlog-vehicle-row-rename="row.vehicle"
+                    @click="startRenameVehicle(row.vehicle)"
+                  >重命名</button>
+                  <button
+                    type="button"
+                    class="btn-ghost !h-8 !px-2.5 text-[11px] text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
+                    :disabled="vehicleBusy"
+                    :data-carlog-vehicle-row-delete="row.vehicle"
+                    @click="requestDeleteVehicle(row.vehicle)"
+                  >删除</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+        <p
+          v-else
+          class="rounded-xl border border-dashed border-border/70 px-3 py-4 text-center text-xs text-muted-foreground"
+          data-carlog-vehicle-list-empty
+        >还没有车辆，先添加一辆。</p>
+      </div>
+    </Modal>
+
     <ConfirmDialog
       v-model="deleteOpen"
       title="删除这条养车记录？"
@@ -533,6 +689,18 @@
       danger
       @confirm="confirmDelete"
       @cancel="deleteTarget = null"
+    />
+
+    <ConfirmDialog
+      v-model="vehicleDeleteOpen"
+      title="删除车辆？"
+      :message="vehicleDeleteMessage"
+      confirm-text="删除"
+      :loading="deletingVehicle"
+      loading-text="删除中…"
+      danger
+      @confirm="confirmDeleteVehicle"
+      @cancel="vehicleDeleteTarget = null"
     />
 
     <Toast :message="toast.message" :type="toast.type" />
@@ -546,9 +714,12 @@ import Modal from '../components/Modal.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Toast from '../components/Toast.vue'
 import {
+  addCarVehicle,
   createCarRecord,
   deleteCarRecord,
+  deleteCarVehicle,
   getCarRecords,
+  renameCarVehicle,
   updateCarRecord,
   type CarRecord,
   type CarRecordCategory,
@@ -745,6 +916,7 @@ const MAX_MAINTENANCE_INTERVAL_KM = 99999
 // 按车辆保存固定保养里程：不放进偏好设置 UI，由养车录页内修改；
 // 作为个人配置会随双机同步自动带上。
 const MAINTENANCE_INTERVAL_CONFIG_KEY = 'carlog_maintenance_intervals'
+const VEHICLE_LIST_CONFIG_KEY = 'carlog_vehicles'
 
 const summaryIcons = {
   total: '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9Z" stroke-width="1.7"/><path d="M4 9h16M15 13h2.2" stroke-width="1.7" stroke-linecap="round"/></svg>',
@@ -767,9 +939,19 @@ const deleting = ref(false)
 const deleteTarget = ref<CarRecord | null>(null)
 const toast = reactive<{ message: string; type: 'success' | 'error' }>({ message: '', type: 'success' })
 const maintenanceIntervals = ref<Record<string, number>>({})
+const managedVehicles = ref<string[]>([])
 const intervalDraft = ref(String(DEFAULT_MAINTENANCE_INTERVAL_KM))
 const savingInterval = ref(false)
 const intervalSaved = ref(false)
+const vehicleManagerOpen = ref(false)
+const newVehicleName = ref('')
+const vehicleActionError = ref('')
+const vehicleBusy = ref(false)
+const renamingVehicle = ref<string | null>(null)
+const renameVehicleDraft = ref('')
+const vehicleDeleteOpen = ref(false)
+const vehicleDeleteTarget = ref<string | null>(null)
+const deletingVehicle = ref(false)
 
 const today = new Date()
 const currentYear = today.getFullYear()
@@ -867,6 +1049,28 @@ function parseIntervalMap(raw: unknown): Record<string, number> {
   return out
 }
 
+function parseVehicleList(raw: unknown): string[] {
+  if (!raw) return []
+  let data: unknown = raw
+  if (typeof raw === 'string') {
+    try {
+      data = JSON.parse(raw)
+    } catch {
+      return []
+    }
+  }
+  if (!Array.isArray(data)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of data) {
+    const name = String(item || '').trim()
+    if (!name || seen.has(name)) continue
+    seen.add(name)
+    out.push(name)
+  }
+  return out
+}
+
 function maintenanceIntervalFor(vehicle: string) {
   return maintenanceIntervals.value[vehicle] ?? DEFAULT_MAINTENANCE_INTERVAL_KM
 }
@@ -921,6 +1125,12 @@ function maintenanceStatus(row: MaintenanceRow) {
 const vehicles = computed(() => {
   const seen = new Set<string>()
   const out: string[] = []
+  for (const vehicle of managedVehicles.value) {
+    if (!seen.has(vehicle)) {
+      seen.add(vehicle)
+      out.push(vehicle)
+    }
+  }
   for (const record of records.value) {
     const vehicle = record.vehicle || '我的车'
     if (!seen.has(vehicle)) {
@@ -944,6 +1154,20 @@ const maintenanceMode = computed<'list' | 'detail'>(() =>
 const maintenanceRows = computed(() => vehicles.value.map((vehicle) => maintenanceRowFor(vehicle)))
 
 const reminderDetail = computed(() => maintenanceRowFor(reminderVehicle.value))
+
+const vehicleRows = computed(() => vehicles.value.map((vehicle) => {
+  const scoped = records.value.filter((record) => (record.vehicle || '我的车') === vehicle)
+  const row = maintenanceRowFor(vehicle)
+  return {
+    vehicle,
+    recordCount: scoped.length,
+    totalCents: scoped.reduce((sum, record) => sum + (record.cost_cents || 0), 0),
+    currentMileage: row.currentMileage,
+    hasBase: row.hasBase,
+    nextMileage: row.nextMileage,
+    interval: row.interval,
+  }
+}))
 
 const vehicleScopedRecords = computed(() => records.value.filter((record) =>
   activeVehicle.value === 'all' || (record.vehicle || '我的车') === activeVehicle.value,
@@ -1079,6 +1303,11 @@ const deleteMessage = computed(() => {
   return `「${deleteTarget.value.title}」删除后不可恢复。`
 })
 
+const vehicleDeleteMessage = computed(() => {
+  if (!vehicleDeleteTarget.value) return ''
+  return `「${vehicleDeleteTarget.value}」将从车辆管理中移除。`
+})
+
 watch(vehicles, (list) => {
   if (activeVehicle.value !== 'all' && !list.includes(activeVehicle.value)) {
     activeVehicle.value = 'all'
@@ -1122,14 +1351,16 @@ async function loadRecords() {
   }
 }
 
-async function loadMaintenanceIntervals() {
+async function loadVehicleConfigs() {
   try {
     const res = await getAllConfigs()
     if (res.data?.code === 0) {
-      maintenanceIntervals.value = parseIntervalMap(res.data.data?.[MAINTENANCE_INTERVAL_CONFIG_KEY])
+      const data = res.data.data || {}
+      maintenanceIntervals.value = parseIntervalMap(data[MAINTENANCE_INTERVAL_CONFIG_KEY])
+      managedVehicles.value = parseVehicleList(data[VEHICLE_LIST_CONFIG_KEY])
     }
   } catch {
-    /* 读取失败时使用默认的 5,000 km，不阻断养车录 */
+    /* 读取失败时使用默认的 5,000 km 与记录里的车辆名，不阻断养车录 */
   }
 }
 
@@ -1169,6 +1400,142 @@ async function saveMaintenanceInterval() {
     showToast(err?.response?.data?.message || '保存固定保养里程失败', 'error')
   } finally {
     savingInterval.value = false
+  }
+}
+
+function openVehicleManager() {
+  vehicleActionError.value = ''
+  newVehicleName.value = ''
+  renamingVehicle.value = null
+  renameVehicleDraft.value = ''
+  vehicleManagerOpen.value = true
+}
+
+function switchVehicle(vehicle: string) {
+  activeVehicle.value = vehicle
+  vehicleManagerOpen.value = false
+}
+
+function vehicleErrorText(err: any, fallback: string) {
+  return err?.response?.data?.message || fallback
+}
+
+async function addVehicle() {
+  if (vehicleBusy.value) return
+  vehicleActionError.value = ''
+  const name = newVehicleName.value.trim()
+  if (!name) {
+    vehicleActionError.value = '请填写车辆名称'
+    return
+  }
+  if (vehicles.value.includes(name)) {
+    vehicleActionError.value = '已存在同名车辆'
+    return
+  }
+  vehicleBusy.value = true
+  try {
+    const res = await addCarVehicle(name)
+    if (res.data?.code !== 0) {
+      vehicleActionError.value = res.data?.message || '添加车辆失败'
+      return
+    }
+    newVehicleName.value = ''
+    await loadVehicleConfigs()
+    activeVehicle.value = name
+    activeCategory.value = 'all'
+    vehicleManagerOpen.value = false
+    showToast('已添加车辆')
+  } catch (err: any) {
+    vehicleActionError.value = vehicleErrorText(err, '添加车辆失败')
+  } finally {
+    vehicleBusy.value = false
+  }
+}
+
+function startRenameVehicle(vehicle: string) {
+  vehicleActionError.value = ''
+  renamingVehicle.value = vehicle
+  renameVehicleDraft.value = vehicle
+}
+
+function cancelRenameVehicle() {
+  renamingVehicle.value = null
+  renameVehicleDraft.value = ''
+}
+
+async function submitRenameVehicle() {
+  if (vehicleBusy.value) return
+  const from = renamingVehicle.value
+  if (!from) return
+  vehicleActionError.value = ''
+  const to = renameVehicleDraft.value.trim()
+  if (!to) {
+    vehicleActionError.value = '请填写车辆名称'
+    return
+  }
+  if (to === from) {
+    cancelRenameVehicle()
+    return
+  }
+  if (vehicles.value.includes(to)) {
+    vehicleActionError.value = '已存在同名车辆'
+    return
+  }
+  vehicleBusy.value = true
+  try {
+    const res = await renameCarVehicle(from, to)
+    if (res.data?.code !== 0) {
+      vehicleActionError.value = res.data?.message || '重命名车辆失败'
+      return
+    }
+    await Promise.all([loadVehicleConfigs(), loadRecords()])
+    if (activeVehicle.value === from) activeVehicle.value = to
+    cancelRenameVehicle()
+    showToast('车辆已重命名')
+  } catch (err: any) {
+    vehicleActionError.value = vehicleErrorText(err, '重命名车辆失败')
+  } finally {
+    vehicleBusy.value = false
+  }
+}
+
+function requestDeleteVehicle(vehicle: string) {
+  vehicleActionError.value = ''
+  const row = vehicleRows.value.find((item) => item.vehicle === vehicle)
+  if (row && row.recordCount > 0) {
+    vehicleActionError.value = `该车还有 ${row.recordCount} 条记录，请先删除记录`
+    return
+  }
+  vehicleDeleteTarget.value = vehicle
+  vehicleDeleteOpen.value = true
+}
+
+async function confirmDeleteVehicle() {
+  const target = vehicleDeleteTarget.value
+  if (!target || deletingVehicle.value) return
+  deletingVehicle.value = true
+  vehicleActionError.value = ''
+  try {
+    const res = await deleteCarVehicle(target)
+    if (res.data?.code !== 0) {
+      vehicleDeleteOpen.value = false
+      vehicleActionError.value = res.data?.message || '删除车辆失败'
+      return
+    }
+    await loadVehicleConfigs()
+    if (activeVehicle.value === target) {
+      activeVehicle.value = 'all'
+      activeCategory.value = 'all'
+    }
+    if (renamingVehicle.value === target) cancelRenameVehicle()
+    vehicleDeleteOpen.value = false
+    vehicleDeleteTarget.value = null
+    showToast('车辆已删除')
+  } catch (err: any) {
+    vehicleDeleteOpen.value = false
+    vehicleActionError.value = vehicleErrorText(err, '删除车辆失败')
+  } finally {
+    deletingVehicle.value = false
   }
 }
 
@@ -1326,7 +1693,7 @@ async function confirmDelete() {
 
 onMounted(() => {
   void loadRecords()
-  void loadMaintenanceIntervals()
+  void loadVehicleConfigs()
 })
 </script>
 
