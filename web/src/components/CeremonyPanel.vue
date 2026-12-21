@@ -657,6 +657,8 @@ function cardStyle(entry: CardInkEntry) {
   const ink = cardInk(entry)
   return {
     color: ink,
+    // 整张卡都拿得到主字色（年份 / 农历年用回满对比；heroStyle 里也定义同一份）
+    '--ceremony-ink': ink,
     '--ceremony-ink-soft': softInk(ink),
     // 图标底盘：深字（浅色渐变）用一层淡黑，白字用一层淡白，保证图标看得清
     '--ceremony-chip': ink === LIGHT_INK ? 'rgba(255,255,255,.18)' : 'rgba(15,23,42,.10)',
@@ -1205,7 +1207,9 @@ async function choosePreset(preset: (typeof PRESETS)[number]) {
 /* 年与月日分开：年始终不加底色；只有创建时选中的那种日历，给「月日 + 每年」套彩色药丸。
    未选中的日期整行透明，没有边框（用户 2026-10-26 要求）。 */
 .ceremony-date-line { @apply flex flex-wrap items-baseline gap-1.5; }
-.ceremony-date-year { @apply opacity-60; }
+/* 年 / 「还有」「天」不再额外叠透明度：卡面透明度可低到 25%，再乘一层把字压淡，
+   浅底上的年份会发白看不清（用户 2026-12-21：「因为透明度问题 2027 白色看不清」）。 */
+.ceremony-date-year { color: var(--ceremony-ink, currentColor); }
 .ceremony-date-md { @apply inline-flex items-center gap-1; }
 .ceremony-date-chip {
   @apply inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold tracking-[0.01em];
@@ -1244,7 +1248,7 @@ async function choosePreset(preset: (typeof PRESETS)[number]) {
 /* 倒计时：不再用描边 + 流光动画，改成大号、克制的数字。
    高级感来自字重、字距与一层柔和的落影，而不是特效。 */
 .ceremony-hero { @apply flex items-baseline justify-center gap-2 text-center leading-none; }
-.ceremony-lead, .ceremony-unit { @apply text-[12px] font-semibold tracking-[0.18em]; opacity: .62; }
+.ceremony-lead, .ceremony-unit { @apply text-[12px] font-semibold tracking-[0.18em]; }
 .ceremony-unit { margin-left: .18em; }
 .ceremony-hero b {
   @apply text-[52px] font-semibold leading-none sm:text-[60px];

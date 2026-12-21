@@ -9,7 +9,8 @@
  *   3) 没有背景图的浅色透明卡会跟着页面背景明暗换字色（暗页面 → 白字，亮页面 → 深字），
  *      页面背景变化时无需刷新；
  *   4) 图标、标题、倒计时用同一套自动字色；
- *   5) 收尾删掉自检卡片。
+ *   5) 年份 / 农历年 / 「还有」「天」不再在卡片透明度之上再叠一层透明度；
+ *   6) 收尾删掉自检卡片。
  *
  * 页面背景只在当前标签页 html 上临时改 CSS 变量，不写服务端配置。
  *
@@ -88,11 +89,18 @@ const readCard = (page, title) => page.evaluate((title) => {
   const titleEl = card.querySelector('[data-ceremony-title]')
   const iconEl = card.querySelector('[data-ceremony-icon]')
   const heroEl = card.querySelector('[data-ceremony-countdown]')
+  const yearEls = [...card.querySelectorAll('.ceremony-date-year')]
+  const leadEl = card.querySelector('.ceremony-lead')
+  const unitEl = card.querySelector('.ceremony-unit')
   return {
     cardInk: getComputedStyle(card).color,
     titleInk: titleEl ? getComputedStyle(titleEl).color : '',
     iconInk: iconEl ? getComputedStyle(iconEl).color : '',
     heroInk: heroEl ? getComputedStyle(heroEl).color : '',
+    yearInks: yearEls.map((el) => getComputedStyle(el).color),
+    yearOpacities: yearEls.map((el) => getComputedStyle(el).opacity),
+    leadOpacity: leadEl ? getComputedStyle(leadEl).opacity : '',
+    unitOpacity: unitEl ? getComputedStyle(unitEl).opacity : '',
   }
 }, title);
 
@@ -161,6 +169,19 @@ const readCard = (page, title) => page.evaluate((title) => {
           return !!s && s.cardInk === s.titleInk && s.cardInk === s.iconInk && s.cardInk === s.heroInk
         }),
         JSON.stringify(bright));
+      check('透明卡的年份 / 农历年用主字色且不再叠透明度（2027 不发白）',
+        !!bright.lightFade && bright.lightFade.yearInks.length >= 1
+          && bright.lightFade.yearInks.every((ink) => ink === bright.lightFade.cardInk)
+          && bright.lightFade.yearOpacities.every((opacity) => Number(opacity) === 1),
+        JSON.stringify({
+          ink: bright.lightFade?.cardInk,
+          years: bright.lightFade?.yearInks,
+          opacities: bright.lightFade?.yearOpacities,
+        }));
+      check('透明卡的「还有 / 天」不再叠透明度',
+        !!bright.lightFade && Number(bright.lightFade.leadOpacity) === 1
+          && Number(bright.lightFade.unitOpacity) === 1,
+        JSON.stringify({ lead: bright.lightFade?.leadOpacity, unit: bright.lightFade?.unitOpacity }));
 
       const shotDir = path.join(__dirname, '..', 'tmp');
       fs.mkdirSync(shotDir, { recursive: true });

@@ -193,7 +193,9 @@ export function bestInk(from: string, to: string): string {
 /** 浅色系的字色（浅底一律深字）；深色档传进来的可能是自定义 hex（如浅色档的 #075985）。 */
 export function softInk(ink: string) {
   const dark = ink === DARK_INK || (ink.startsWith('#') && contrastRatio(ink, '#ffffff') > 4.5)
-  return dark ? 'rgba(15, 23, 42, .72)' : 'rgba(255, 255, 255, .85)'
+  // 卡面本身可能已经半透明（背景透明度可低到 25%）；次级文字不要再叠太低的透明度，
+  // 否则浅底上的深色小字会发灰、看不清（用户 2026-12-21：「2027 白色看不清」）。
+  return dark ? 'rgba(15, 23, 42, .84)' : 'rgba(255, 255, 255, .92)'
 }
 
 const BY_KEY = new Map([...CARD_ACCENTS, ...LIGHT_ACCENTS].map((a) => [a.key, a]))
