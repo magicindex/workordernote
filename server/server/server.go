@@ -19,6 +19,7 @@ import (
 	"smallgo/server/assistant"
 	"smallgo/server/audit"
 	"smallgo/server/backup"
+	"smallgo/server/carlog"
 	"smallgo/server/config"
 	"smallgo/server/database"
 	"smallgo/server/logger"
@@ -473,6 +474,8 @@ func NewRouter(cfg config.Config, db *gorm.DB, jwtSecret string) *gin.Engine {
 
 	// 课程表：登录用户自己的多张表与课程/课外活动，读写都按 user_id 过滤。
 	timetable.RegisterRoutes(authGroup, db)
+	// 养车录：登录用户自己的车辆保养/维修/花费记录，读写都按 user_id 过滤。
+	carlog.RegisterRoutes(authGroup, db)
 
 	// Register apps from the registry (includes the qrcode example app).
 	apps.SetupAll(publicGroup, db)

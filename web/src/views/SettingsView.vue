@@ -147,7 +147,7 @@ const listRef = ref<InstanceType<typeof ConfigGroupList> | null>(null)
 // 对应实例的 saving 复位，否则开关会一直 disabled（用户报「关闭后打不开」）。
 const featureListRef = ref<InstanceType<typeof ConfigGroupList> | null>(null)
 const dndListRef = ref<InstanceType<typeof ConfigGroupList> | null>(null)
-const featureKeys = new Set(['credit_card_enabled', 'notebook_enabled', 'ceremony_enabled', 'timetable_enabled', 'nudge_enabled', 'trash_auto_clear_days'])
+const featureKeys = new Set(['credit_card_enabled', 'notebook_enabled', 'ceremony_enabled', 'timetable_enabled', 'carlog_enabled', 'nudge_enabled', 'trash_auto_clear_days'])
 const dndKeys = new Set(['dnd_enabled', 'dnd_start_time', 'dnd_end_time'])
 function listFor(key: string): InstanceType<typeof ConfigGroupList> | null {
   if (featureKeys.has(key)) return featureListRef.value
@@ -246,6 +246,9 @@ async function handleSave(key: string, value: string) {
       }
       if (key === 'timetable_enabled') {
         authStore.setTimetableEnabled(value === 'true')
+      }
+      if (key === 'carlog_enabled') {
+        authStore.setCarlogEnabled(value !== 'false')
       }
       if (key === 'nudge_enabled') {
         authStore.setNudgeEnabled(value !== 'false')

@@ -51,6 +51,9 @@ const router = createRouter({
         // 「提醒@他」：多人之间互相推提醒（侧栏「我的清单」下的入口，开关是系统偏好 nudge_enabled）。
         // 「课程表」：每人一张或多张表，课程/课外活动分开标色；入口随个人偏好 timetable_enabled 显示。
         { path: 'timetable', name: 'Timetable', component: () => import('../views/TimetableView.vue'), meta: { title: '课程表' } },
+        // 「养车录」：车辆保养、维修、改装、审车、保险等记录与花费的固定页面；
+        // 入口随个人偏好 carlog_enabled 显示（默认开）。
+        { path: 'carlog', name: 'CarLog', component: () => import('../views/CarLogView.vue'), meta: { title: '养车录' } },
         { path: 'nudges', name: 'Nudges', component: () => import('../views/NudgeView.vue'), meta: { title: '提醒@他' } },
         { path: 'notifications', name: 'Notifications', component: () => import('../views/NotificationsView.vue'), meta: { title: '通知中心' } },
         { path: 'channels', name: 'Channels', component: () => import('../views/ChannelsView.vue'), meta: { title: '通知方式' } },

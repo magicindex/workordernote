@@ -46,10 +46,10 @@ import { onMounted, ref } from 'vue'
 import { getAllConfigs, updateConfig } from '../api/config'
 import { useAuthStore } from '../stores/auth'
 
-type SystemItemKey = 'timetable' | 'cards' | 'notebook' | 'ceremony' | 'nudges'
+type SystemItemKey = 'timetable' | 'carlog' | 'cards' | 'notebook' | 'ceremony' | 'nudges'
 const authStore = useAuthStore()
 const placement = ref<Record<SystemItemKey, 'system' | 'my'>>({
-  timetable: 'system', cards: 'system', notebook: 'system', ceremony: 'system', nudges: 'system',
+  timetable: 'system', carlog: 'system', cards: 'system', notebook: 'system', ceremony: 'system', nudges: 'system',
 })
 const savingKey = ref<SystemItemKey | ''>('')
 const notice = ref('')
@@ -57,6 +57,7 @@ const errorMsg = ref('')
 
 const icons = {
   timetable: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="4" y="5" width="16" height="15" rx="2.5" stroke-width="1.7"/><path d="M4 10h16M9 3.5v3M15 3.5v3M8.5 14h2M13.5 14h2M8.5 17h2" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  carlog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 15v-2.6L6.6 8h10.8L19 12.4V15" stroke-width="1.7" stroke-linejoin="round"/><path d="M3.5 15h17v2.5H17V16H7v1.5H3.5V15Z" stroke-width="1.7" stroke-linejoin="round"/><path d="M6.8 8 6 5.5h5.2M17.2 8l.8-2.5h-3" stroke-width="1.7" stroke-linecap="round"/><path d="M7.4 12.3h9.2" stroke-width="1.7" stroke-linecap="round"/></svg>',
   cards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="6" width="18" height="12" rx="2.5" stroke-width="1.7"/><path d="M3 10h18M6.5 14h4" stroke-width="1.7" stroke-linecap="round"/></svg>',
   notebook: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="5" y="4" width="14" height="16" rx="2" stroke-width="1.7"/><path d="M8 4v16M11 8h5M11 12h5M11 16h3" stroke-width="1.7" stroke-linecap="round"/></svg>',
   ceremony: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l2.4 5.2 5.6.7-4.1 3.9 1.1 5.6-5-2.8-5 2.8 1.1-5.6L4 8.9l5.6-.7L12 3Z" stroke-width="1.7" stroke-linejoin="round"/></svg>',
@@ -64,6 +65,7 @@ const icons = {
 }
 const items: { key: SystemItemKey; label: string; tone: string; icon: string }[] = [
   { key: 'timetable', label: '课程表', tone: 'bg-violet-500/12 text-violet-500', icon: icons.timetable },
+  { key: 'carlog', label: '养车录', tone: 'bg-teal-500/12 text-teal-600 dark:text-teal-400', icon: icons.carlog },
   { key: 'cards', label: '信用卡账单', tone: 'bg-brand-500/12 text-brand-500', icon: icons.cards },
   { key: 'notebook', label: '随手记事本', tone: 'bg-emerald-500/12 text-emerald-500', icon: icons.notebook },
   { key: 'ceremony', label: '人生要有仪式感', tone: 'bg-rose-500/10 text-rose-500', icon: icons.ceremony },
@@ -72,6 +74,7 @@ const items: { key: SystemItemKey; label: string; tone: string; icon: string }[]
 
 function enabled(key: SystemItemKey): boolean {
   if (key === 'timetable') return authStore.timetableEnabled
+  if (key === 'carlog') return authStore.carlogEnabled
   if (key === 'cards') return authStore.creditCardEnabled
   if (key === 'notebook') return authStore.notebookEnabled
   if (key === 'ceremony') return authStore.ceremonyEnabled
@@ -80,7 +83,7 @@ function enabled(key: SystemItemKey): boolean {
 
 function parse(raw: string): Record<SystemItemKey, 'system' | 'my'> {
   const next: Record<SystemItemKey, 'system' | 'my'> = {
-    timetable: 'system', cards: 'system', notebook: 'system', ceremony: 'system', nudges: 'system',
+    timetable: 'system', carlog: 'system', cards: 'system', notebook: 'system', ceremony: 'system', nudges: 'system',
   }
   try {
     const data = raw ? JSON.parse(raw) : null

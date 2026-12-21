@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"smallgo/server/carlog"
 	"smallgo/server/database"
 	"smallgo/server/sysconfig"
 	"smallgo/server/timetable"
@@ -245,6 +246,25 @@ func buildSyncSnapshot(db *gorm.DB) (syncSnapshot, error) {
 			Title: e.Title, Kind: e.Kind, Weekday: e.Weekday, WeekStart: e.WeekStart, StartTime: e.StartTime,
 			EndTime: e.EndTime, Location: e.Location, Teacher: e.Teacher, Note: e.Note,
 			Color: e.Color, Deleted: e.DeletedAt.Valid, CreatedAt: e.CreatedAt, UpdatedAt: stamp,
+		})
+	}
+
+	// ---- 养车录 ----
+	var carRecords []carlog.CarRecord
+	if err := db.Unscoped().Find(&carRecords).Error; err != nil {
+		return snap, err
+	}
+	snap.CarRecords = make([]syncCarRecord, 0, len(carRecords))
+	for _, r := range carRecords {
+		stamp := r.UpdatedAt
+		if r.DeletedAt.Valid && r.DeletedAt.Time.After(stamp) {
+			stamp = r.DeletedAt.Time
+		}
+		snap.CarRecords = append(snap.CarRecords, syncCarRecord{
+			UID: r.SyncUID, Owner: users[r.UserID], Vehicle: r.Vehicle, Category: r.Category,
+			Title: r.Title, Date: r.Date, Mileage: r.Mileage, CostCents: r.CostCents,
+			Parts: r.Parts, Shop: r.Shop, Note: r.Note, Deleted: r.DeletedAt.Valid,
+			CreatedAt: r.CreatedAt, UpdatedAt: stamp,
 		})
 	}
 

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"smallgo/server/carlog"
 	"smallgo/server/database"
 	"smallgo/server/timetable"
 )
@@ -176,5 +177,106 @@ func TestSyncSkipsRetiredAndroidConfigs(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("对端的 android 配置不该被同步进来，实际 %d 行", count)
+	}
+}
+
+// 养车录也走全量同步：记录、修改、删除（墓碑）都要在对端收敛。
+func TestSyncCarRecords(t *testing.T) {
+	withShanghaiLocal(t)
+	dbA, dbB := newSyncDB(t), newSyncDB(t)
+	userA := seedUser(t, dbA, "王耀辉", "admin")
+	userB := seedUser(t, dbB, "王耀辉", "admin")
+
+	record := carlog.CarRecord{
+		UserID: userA.ID, Vehicle: "我的车", Category: carlog.CategoryMaintenance,
+		Title: "更换机油", Date: "2026-12-01", Mileage: 12345, CostCents: 46600,
+		Parts: "机油 4L、机滤", Shop: "4S 店", Note: "胎压正常",
+	}
+	if err := dbA.Create(&record).Error; err != nil {
+		t.Fatal(err)
+	}
+	if record.SyncUID == "" {
+		t.Fatal("养车记录创建后应有 SyncUID")
+	}
+
+	snap, err := buildSyncSnapshot(dbA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.CarRecords) != 1 {
+		t.Fatalf("同步报文里应有 1 条养车记录，实际 %d", len(snap.CarRecords))
+	}
+	stats, err := applySyncSnapshot(dbB, snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.CarRecordsCreated != 1 {
+		t.Fatalf("养车记录创建计数不对：%+v", stats)
+	}
+	var got carlog.CarRecord
+	if err := dbB.Where("sync_uid = ?", record.SyncUID).First(&got).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.UserID != userB.ID || got.Title != "更换机油" || got.Date != "2026-12-01" ||
+		got.Mileage != 12345 || got.CostCents != 46600 || got.Parts != "机油 4L、机滤" {
+		t.Fatalf("养车记录落错了：%+v", got)
+	}
+	if second, err := applySyncSnapshot(dbB, snap); err != nil {
+		t.Fatal(err)
+	} else if second.total() != 0 {
+		t.Fatalf("重复合并产生了改动：%+v", second)
+	}
+
+	// 修改：对端应跟着更新。
+	time.Sleep(10 * time.Millisecond)
+	record.Title = "更换机油与机滤"
+	record.Mileage = 12400
+	record.CostCents = 52000
+	if err := dbA.Save(&record).Error; err != nil {
+		t.Fatal(err)
+	}
+	snap, err = buildSyncSnapshot(dbA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, err = applySyncSnapshot(dbB, snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.CarRecordsUpdated != 1 {
+		t.Fatalf("养车记录更新计数不对：%+v", stats)
+	}
+	if err := dbB.Where("sync_uid = ?", record.SyncUID).First(&got).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.Title != "更换机油与机滤" || got.CostCents != 52000 {
+		t.Fatalf("对端没有更新：%+v", got)
+	}
+
+	// 删除：墓碑必须传过去，否则下次同步又回来。
+	time.Sleep(10 * time.Millisecond)
+	if err := dbA.Delete(&carlog.CarRecord{}, record.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	snap, err = buildSyncSnapshot(dbA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, err = applySyncSnapshot(dbB, snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.CarRecordsDeleted != 1 {
+		t.Fatalf("养车记录删除计数不对：%+v", stats)
+	}
+	if err := dbB.Where("sync_uid = ?", record.SyncUID).First(&carlog.CarRecord{}).Error; err == nil {
+		t.Fatal("删除的养车记录在对端还查得到")
+	}
+	var raw carlog.CarRecord
+	if err := dbB.Unscoped().Where("sync_uid = ?", record.SyncUID).First(&raw).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !raw.DeletedAt.Valid {
+		t.Fatal("墓碑没传过来：对端下次同步会把它复活")
 	}
 }

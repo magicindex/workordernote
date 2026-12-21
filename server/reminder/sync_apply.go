@@ -74,6 +74,9 @@ func applySyncSnapshot(db *gorm.DB, snap syncSnapshot) (syncApplyStats, error) {
 		if err := applySyncTimetableEntries(tx, snap, users, tableID, settings.InstanceID, &stats); err != nil {
 			return err
 		}
+		if err := applySyncCarRecords(tx, snap, users, settings.InstanceID, &stats); err != nil {
+			return err
+		}
 		if err := applySyncUserConfigs(tx, snap, users, &stats); err != nil {
 			return err
 		}

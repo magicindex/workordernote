@@ -31,6 +31,7 @@ type syncSnapshot struct {
 	// 课程表、个人偏好与系统设置（用户 2026-10-19：除密码外全部同步）。
 	Timetables       []syncTimetable      `json:"timetables"`
 	TimetableEntries []syncTimetableEntry `json:"timetable_entries"`
+	CarRecords       []syncCarRecord      `json:"car_records"`
 	UserConfigs      []syncUserConfig     `json:"user_configs"`
 	SystemConfigs    []syncSystemConfig   `json:"system_configs"`
 }
@@ -73,6 +74,24 @@ type syncTimetableEntry struct {
 	Deleted      bool      `json:"deleted,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// syncCarRecord 是养车录里的一条车辆保养/维修/花费记录。
+type syncCarRecord struct {
+	UID       string    `json:"uid"`
+	Owner     string    `json:"owner"`
+	Vehicle   string    `json:"vehicle"`
+	Category  string    `json:"category"`
+	Title     string    `json:"title"`
+	Date      string    `json:"date"`
+	Mileage   int       `json:"mileage"`
+	CostCents int64     `json:"cost_cents"`
+	Parts     string    `json:"parts"`
+	Shop      string    `json:"shop"`
+	Note      string    `json:"note"`
+	Deleted   bool      `json:"deleted,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // syncUserConfig 是一个人的偏好设置（主题、字号、通知分钟、栏目开关…）。
@@ -291,6 +310,9 @@ type syncApplyStats struct {
 	EntriesCreated        int      `json:"entries_created"`
 	EntriesUpdated        int      `json:"entries_updated"`
 	EntriesDeleted        int      `json:"entries_deleted"`
+	CarRecordsCreated     int      `json:"car_records_created"`
+	CarRecordsUpdated     int      `json:"car_records_updated"`
+	CarRecordsDeleted     int      `json:"car_records_deleted"`
 	ConfigsUpdated        int      `json:"configs_updated"`
 	Skipped               int      `json:"skipped"`
 	UnmappedUsers         []string `json:"unmapped_users,omitempty"`
@@ -324,6 +346,9 @@ func (s *syncApplyStats) add(other syncApplyStats) {
 	s.EntriesCreated += other.EntriesCreated
 	s.EntriesUpdated += other.EntriesUpdated
 	s.EntriesDeleted += other.EntriesDeleted
+	s.CarRecordsCreated += other.CarRecordsCreated
+	s.CarRecordsUpdated += other.CarRecordsUpdated
+	s.CarRecordsDeleted += other.CarRecordsDeleted
 	s.ConfigsUpdated += other.ConfigsUpdated
 	s.Skipped += other.Skipped
 	if len(other.UnmappedUsers) > 0 {
@@ -349,7 +374,8 @@ func (s syncApplyStats) total() int {
 		s.CardsCreated + s.CardsUpdated + s.CardsDeleted +
 		s.CardStatementsCreated + s.CardStatementsUpdated + s.CardStatementsDeleted +
 		s.TimetablesCreated + s.TimetablesUpdated + s.TimetablesDeleted +
-		s.EntriesCreated + s.EntriesUpdated + s.EntriesDeleted + s.ConfigsUpdated
+		s.EntriesCreated + s.EntriesUpdated + s.EntriesDeleted +
+		s.CarRecordsCreated + s.CarRecordsUpdated + s.CarRecordsDeleted + s.ConfigsUpdated
 }
 
 // syncResult 是一次同步的完整结果，序列化后存进 sync_last_detail 并返回给前端。

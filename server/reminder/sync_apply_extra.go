@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"smallgo/server/carlog"
 	"smallgo/server/database"
 	"smallgo/server/timetable"
 )
@@ -165,6 +166,77 @@ func applySyncTimetableEntries(tx *gorm.DB, snap syncSnapshot, users map[string]
 			stats.EntriesUpdated++
 		}
 		if err := tx.Unscoped().Model(&timetable.TimetableEntry{}).Where("id = ?", local.ID).
+			Updates(updates).Error; err != nil {
+			return err
+		}
+		if !in.Deleted {
+			stats.AffectedUsers = append(stats.AffectedUsers, owner.ID)
+		}
+	}
+	return nil
+}
+
+// applySyncCarRecords 落对端的养车录：按 SyncUID 对应，缺了新建，
+// 删除用墓碑带过去，避免「在 A 删掉的记录又从 B 回来了」。
+func applySyncCarRecords(tx *gorm.DB, snap syncSnapshot, users map[string]database.User,
+	myInstance string, stats *syncApplyStats) error {
+	var locals []carlog.CarRecord
+	if err := tx.Unscoped().Find(&locals).Error; err != nil {
+		return err
+	}
+	byUID := make(map[string]*carlog.CarRecord, len(locals))
+	for i := range locals {
+		byUID[locals[i].SyncUID] = &locals[i]
+	}
+	for _, in := range snap.CarRecords {
+		if in.UID == "" {
+			continue
+		}
+		owner, ok := users[in.Owner]
+		if !ok {
+			markUnmapped(stats, in.Owner)
+			continue
+		}
+		local, exists := byUID[in.UID]
+		if !exists {
+			row := carlog.CarRecord{
+				UserID: owner.ID, Vehicle: in.Vehicle, Category: in.Category, Title: in.Title,
+				Date: in.Date, Mileage: in.Mileage, CostCents: in.CostCents, Parts: in.Parts,
+				Shop: in.Shop, Note: in.Note, SyncUID: in.UID,
+				CreatedAt: in.CreatedAt, UpdatedAt: in.UpdatedAt,
+			}
+			row.DeletedAt.Valid = in.Deleted
+			row.DeletedAt.Time = in.UpdatedAt
+			if err := tx.Unscoped().Create(&row).Error; err != nil {
+				return err
+			}
+			stats.CarRecordsCreated++
+			if !in.Deleted {
+				stats.AffectedUsers = append(stats.AffectedUsers, owner.ID)
+			}
+			continue
+		}
+		if in.Deleted != local.DeletedAt.Valid {
+			if !newerThan(local.UpdatedAt, in.UpdatedAt) {
+				continue
+			}
+		} else if !newerThan(local.UpdatedAt, in.UpdatedAt) {
+			continue
+		}
+		updates := map[string]interface{}{
+			"user_id": owner.ID, "vehicle": in.Vehicle, "category": in.Category,
+			"title": in.Title, "date": in.Date, "mileage": in.Mileage,
+			"cost_cents": in.CostCents, "parts": in.Parts, "shop": in.Shop,
+			"note": in.Note, "updated_at": in.UpdatedAt,
+		}
+		if in.Deleted {
+			updates["deleted_at"] = in.UpdatedAt
+			stats.CarRecordsDeleted++
+		} else {
+			updates["deleted_at"] = nil
+			stats.CarRecordsUpdated++
+		}
+		if err := tx.Unscoped().Model(&carlog.CarRecord{}).Where("id = ?", local.ID).
 			Updates(updates).Error; err != nil {
 			return err
 		}
