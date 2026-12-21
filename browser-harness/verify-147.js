@@ -74,6 +74,25 @@ function check(name, ok, extra = '') {
 
     await page.click('[data-settings-tab="more"]'); await sleep(400);
     check('更多分区显示 AI 提示词与原项目信息', (await page.evaluate(() => document.body.innerText)).includes('原项目信息') && await visible('[data-ai-prompt-prefs]'));
+    const upgradeCard = await page.evaluate(() => {
+      const el = document.querySelector('[data-upgrade-data-card]');
+      if (!el) return null;
+      return {
+        visible: el.offsetParent !== null,
+        text: el.innerText || '',
+        answer: el.querySelector('[data-upgrade-data-answer]')?.textContent?.trim() || '',
+        backup: !!el.querySelector('[data-upgrade-data-backup], [data-upgrade-data-backup-note]'),
+      };
+    });
+    check('更多分区显示「升级软件是否会丢失数据」模块', !!upgradeCard?.visible
+      && upgradeCard.text.includes('升级软件是否会丢失数据'));
+    check('升级说明明确回答正常升级不丢数据', !!upgradeCard
+      && upgradeCard.answer.includes('正常升级不会丢')
+      && upgradeCard.text.includes('保留数据目录'));
+    check('升级说明提示先备份并提供备份入口 / 说明', !!upgradeCard
+      && upgradeCard.text.includes('先做一次备份')
+      && upgradeCard.text.includes('数据备份')
+      && upgradeCard.backup === true);
 
     await page.setViewport({ width: 390, height: 844 });
     await page.reload({ waitUntil: 'domcontentloaded' }); await sleep(1200);

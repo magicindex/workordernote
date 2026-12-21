@@ -85,6 +85,7 @@
       </div>
 
       <div v-show="activeTab === 'more'" class="mt-4" data-settings-panel="more">
+        <UpgradeDataSafetyCard />
         <EmailSenderSettings v-if="authStore.isAdmin" />
         <AiPromptPrefs />
 
@@ -120,6 +121,7 @@ import CalendarSyncCard from '../components/CalendarSyncCard.vue'
 import InstallAppCard from '../components/InstallAppCard.vue'
 import AiPromptPrefs from '../components/AiPromptPrefs.vue'
 import EmailSenderSettings from '../components/EmailSenderSettings.vue'
+import UpgradeDataSafetyCard from '../components/UpgradeDataSafetyCard.vue'
 import SystemListPrefs from '../components/SystemListPrefs.vue'
 import BackgroundTonePrefs from '../components/BackgroundTonePrefs.vue'
 import MobileNavPrefs from '../components/MobileNavPrefs.vue'
