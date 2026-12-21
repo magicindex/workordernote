@@ -5,6 +5,7 @@
  *   3) 文字在那个浅蓝底上仍然读得清（浅色与深色主题都算对比度）；
  *   4) 折叠行为没坏（aria-expanded / 子菜单显隐）；
  *   5) 手机宽度下可见、不横向溢出。
+ *   6) 展开后的设置菜单有边框，不再和侧栏背景融在一起（用户 2026-12-21）。
  *
  * 用法：APP_URL=http://192.168.3.201:8906 node verify-052.js
  * 只读：不改服务端数据，也不改用户的主题设置（深色仅在页面里临时加 class 量一次）。
@@ -175,6 +176,14 @@ const measure = (page) => page.evaluate(() => {
     check('展开后 aria-expanded=true 且子菜单可见（id=sidebar-settings）',
       openState?.expanded === 'true' && openState?.panelVisible === true,
       `aria-expanded=${openState?.expanded} panel=${openState?.panelVisible}`);
+    const menuPanel = await page.$eval('#sidebar-settings', (el) => {
+      const cs = getComputedStyle(el);
+      return { borderWidth: cs.borderTopWidth, borderStyle: cs.borderTopStyle, borderColor: cs.borderTopColor, background: cs.backgroundColor };
+    });
+    check('展开后的设置菜单有边框（不再和侧栏背景融在一起）',
+      menuPanel.borderStyle === 'solid' && parseFloat(menuPanel.borderWidth) >= 1
+        && menuPanel.borderColor !== 'rgba(0, 0, 0, 0)',
+      JSON.stringify(menuPanel));
     check('展开后底色比收起更深（能看出这一组在展开）',
       !!openState && !!closedState && openState.bg !== closedState.bg,
       `${closedState?.bg} → ${openState?.bg}`);

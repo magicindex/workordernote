@@ -358,7 +358,9 @@
               fill="none" stroke="currentColor" aria-hidden="true"
             ><path d="m6 15 6-6 6 6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
-          <div v-show="settingsOpen" id="sidebar-settings" class="max-h-[46vh] overflow-y-auto px-1 pb-3 pt-1">
+          <!-- 展开后的设置菜单：加一圈边框和浅底色，避免和侧栏背景融在一起看不清范围
+               （用户 2026-12-21：菜单与背景颜色一致不好区分，菜单增加边框）。 -->
+          <div v-show="settingsOpen" id="sidebar-settings" class="mt-1.5 max-h-[46vh] overflow-y-auto rounded-2xl border border-border bg-surface/60 px-1 pb-3 pt-1 shadow-[0_12px_30px_-24px_rgba(15,23,42,.55)]">
           <RouterLink to="/admin/channels" class="nav-row" :class="{ 'nav-row-active': route.path === '/admin/channels' }" :title="railActive ? '通知方式' : undefined">
             <span class="nav-symbol bg-violet-500/12 text-violet-500">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M8 12h8m-8 4h5m6-11H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4l3 3 3-3h4a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
