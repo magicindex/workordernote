@@ -10,7 +10,7 @@
  *   2. 关掉后侧栏入口隐藏、数据不丢；打开后系统清单出现入口、能点进页面；
  *   3. 页面能记一笔（类型 / 项目 / 日期 / 车辆 / 里程 / 花费 / 耗材 / 商家 / 备注），
  *      空项目会提示；保存后列表与接口一致；
- *   4. 顶部按车辆 / 类型筛选，累计花费、今年花费、最近里程、平均每次跟着筛选重算；
+ *   4. 顶部按车辆筛选，记录按类型合并成卡片（每个类型一张），累计花费、今年花费、最近里程、平均每次跟着车辆重算；
  *   5. 编辑、删除走应用内确认框，删除后接口与列表都消失；
  *   6. 手机宽度不横向溢出，右下角悬浮 + 打开记账表单，清单弹层里有「养车录」；
  *   7. 收尾删掉自检记录、还原开关。
@@ -207,14 +207,17 @@ async function dismissAlerts(page) {
       check('最近里程取最新一条有里程的记录（20,500 km）', await textOf(page, '[data-carlog-stat-value="mileage"]') === '20,500 km',
         await textOf(page, '[data-carlog-stat-value="mileage"]'));
       check('平均每次 = 501 / 2 = 250.50', await textOf(page, '[data-carlog-stat-value="average"]') === '¥250.50');
-      check('类型筛选里有保养 / 维修，且只显示这辆车有的类型',
-        (await page.$$('[data-carlog-category-filter]')).length === 3);
-
-      await clickSel(page, '[data-carlog-category-filter="maintenance"]');
-      await sleep(300);
-      check('再按保养筛选只剩 1 条', (await page.$$('[data-carlog-record]')).length === 1);
-      check('筛选后累计花费变成 466', await textOf(page, '[data-carlog-stat-value="total"]') === '¥466.00',
-        await textOf(page, '[data-carlog-stat-value="total"]'));
+      const typeCards = await page.$$eval('[data-carlog-type-card]', (els) => els.map((el) => ({
+        category: el.getAttribute('data-carlog-type-card'),
+        count: el.querySelectorAll('[data-carlog-record]').length,
+        text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
+      })));
+      check('记录按类型合并成卡片（维修、保养各一张）',
+        typeCards.length === 2
+          && typeCards.find((card) => card.category === 'repair')?.count === 1
+          && typeCards.find((card) => card.category === 'maintenance')?.count === 1
+          && typeCards.find((card) => card.category === 'maintenance')?.text.includes('466'),
+        JSON.stringify(typeCards));
 
       // ---------------- 4. 编辑 / 删除 ----------------
       const maintenanceId = second.body?.data?.id;
@@ -226,8 +229,9 @@ async function dismissAlerts(page) {
       await clickSel(page, '[data-carlog-save]');
       check('编辑后表单关闭', await waitFor(page, () => !document.querySelector('[data-carlog-form]'), { timeout: 10000 }));
       await sleep(400);
-      check('编辑后的记录与筛选统计都更新（500）',
-        await textOf(page, '[data-carlog-stat-value="total"]') === '¥500.00'
+      check('编辑后的记录与统计都更新（535）',
+        await textOf(page, '[data-carlog-stat-value="total"]') === '¥535.00'
+          && await textOf(page, '[data-carlog-type-total="maintenance"]') === '¥500.00'
           && (await page.$$eval('[data-carlog-record]', (els) => els.map((e) => e.textContent || '').join('\n'))).includes(`${TITLE2}-已改`));
       rows = await listCarRecords(page);
       const edited = rows.find((r) => r.id === maintenanceId);

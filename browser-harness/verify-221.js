@@ -185,6 +185,17 @@ const addVehicleViaUI = async (page, name) => {
       check('顶部出现多车切换条，包含全部车辆和 A、B',
         switchKeys.includes('all') && switchKeys.includes(VEHICLE_A) && switchKeys.includes(VEHICLE_B),
         JSON.stringify(switchKeys));
+      const cardRow = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll('[data-carlog-vehicle-switch]')];
+        const rects = cards.map((card) => card.getBoundingClientRect());
+        return {
+          count: cards.length,
+          oneRow: new Set(rects.map((rect) => Math.round(rect.top))).size === 1,
+          tallest: Math.max(0, ...rects.map((rect) => Math.round(rect.height))),
+        };
+      });
+      check('多辆车的车辆卡片排成一行（小卡片，不换行）',
+        cardRow.count >= 3 && cardRow.oneRow && cardRow.tallest <= 56, JSON.stringify(cardRow));
 
       await clickVehicleSwitch(page, VEHICLE_A);
       await sleep(400);
@@ -263,6 +274,14 @@ const addVehicleViaUI = async (page, name) => {
       await sleep(500);
       check('手机宽度下车辆切换条不造成横向溢出',
         !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)));
+      const mobileRow = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll('[data-carlog-vehicle-switch]')];
+        const rects = cards.map((card) => card.getBoundingClientRect());
+        return {
+          oneRow: new Set(rects.map((rect) => Math.round(rect.top))).size === 1,
+        };
+      });
+      check('手机端多辆车仍保持一行（可横向滑动）', mobileRow.oneRow, JSON.stringify(mobileRow));
       await page.screenshot({ path: path.join(__dirname, '..', 'tmp', 'carlog-vehicle-switcher-mobile.png'), fullPage: true });
     } finally {
       try {
