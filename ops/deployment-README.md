@@ -1,4 +1,4 @@
-# 工作序记 (WorkOrderNote) 0.51.0
+# 工作序记 (WorkOrderNote) 0.56.0
 
 任务、记事与日历一体的提醒应用。飞牛 NAS 上以 Docker 部署。
 
@@ -8,7 +8,7 @@
 ## 访问
 
 - 201（本机）应用中心版：<http://192.168.3.201:8907/>，容器 `workordernote-store`，镜像
-  `ghcr.io/magicindex/workordernote:0.51.0`，数据 `/vol1/1000/Docker/workordernote/data`
+  `ghcr.io/magicindex/workordernote:0.56.0`，数据 `/vol1/@appdata/com.cyberzero.workordernote/data`
 - 200（远端）应用中心版：<http://192.168.3.200:8907/>，同上镜像与数据路径
 - 旧的 8906 生产容器（`/vol1/1000/Docker/workordernote/docker-compose.yml`）当前未运行；
   实际在用的是应用中心商店版容器，两者共用同一份数据，**不要同时启动**。
@@ -363,6 +363,12 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
   `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
   应用中心桌面打开并绑定飞牛账号。
+- **0.56.0 车辆管理 / 保养里程 / WebDAV 错误原因 / 完成时段修复并部署 201/200（2026-12-26 21:1x）**：用户要求发版并更新 201、200 容器。
+  · 源码 `6eeaee0`，tag `v0.56.0`；镜像 `ghcr.io/magicindex/workordernote:0.56.0`（digest `sha256:3466bf664d70d0d2a69dda0faddc15baa421fe8bc701378e968fc08d29d63d28`）；Gitea Release **v0.56.0（id 318）**、GitHub Release **v0.56.0（id 498426967）**；商店包 `com.cyberzero.workordernote_0.56.0_amd64.fpk`（sha256 `9bab8c229e927d54b12d634f80e7262dc392e6922195f4d01dcb5d1550af0b53`）。
+  · 201：停应用 → 备份 `data.bak-pre0560-20261226-211130.tgz`（15M）→ uninstall → install-fpk 0.56.0 → 停应用 → 恢复 data（817:810）→ start；`/api/version` = 0.56.0 / 6eeaee0；数据计数与备份前一致（1 用户 / 2362 提醒 / 709 清单 / 224 完成记录 / 1 养车记录）。
+  · 200：停应用 → 备份 `data.bak-pre0560-20261226-212656.zip`（21.5MB，946）→ uninstall → install-fpk 0.56.0 → 停应用 → 恢复 data → chown 946 → start；`/api/version` = 0.56.0 / 6eeaee0；镜像由 201 `docker save` 后经 fnos-cli `imageLoad` 预载；200 的 2 个账号保留。
+  · 201/200 同步 21:29:14 ok，对端 0.56.0；201 拉取跳过 1247、推送跳过 1593，说明 200 数据已存在、无新增/覆盖。0.56.0 含完成时段修复（计划任务从开始时间算起）。
+
 - **0.54.0 补充：信用卡账单「隐藏0记录」（web 热更，2026-12-18 19:2x）**：「打印账单」旁加「隐藏0记录」按钮，默认开；隐藏「本期/下次应还、已用都为 0 且当前范围无刷卡」的卡；张数/合计/打印/页眉只算可见。201/200 web 热更（备份 `web.bak-pre-hidezero`；200 覆盖不删目录）；201/200 实测默认 1 张（建设银行 13,730）、关闭后 12 张、打印 1 张；8937 两张有记录开/关均 2 张。源码 0.55.0；版本仍 0.54.0；0.55.0 包/镜像待发。
 - **0.54.0 补充：信用卡账单日期范围（web 热更，2026-12-18 19:1x）**：「打印账单」旁加起止日期 + 本月/全部，默认本月；刷卡明细/累计/合计/范围内刷卡合计/打印按范围；打印页眉标账单范围；当前/下次应还、已用/可用不随范围。源码 0.55.0；201/200 web 热更（备份 `web.bak-pre-billrange`；200 覆盖不删目录，避免 bind mount 404），版本仍 0.54.0；201/200 实测默认本月、建设银行 13,730、打印页眉与范围内合计正确。0.55.0 安装包/镜像待发。
 - **0.54.0 信用卡计算口径审计修正并部署 201/200（2026-12-18 10:0x）**：用户要求「检查信用卡页面 各个逻辑 及功能计算」。
