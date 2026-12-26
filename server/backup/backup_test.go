@@ -3,13 +3,17 @@ package backup
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -291,6 +295,101 @@ func TestWebDAVSkipVerifyForSelfSigned(t *testing.T) {
 	}
 	if _, err := uploadWebDAV(db, file, name); err != nil {
 		t.Fatalf("开启跳过校验后上传失败: %v", err)
+	}
+}
+
+func TestWebDAVErrorMessages(t *testing.T) {
+	db := testDB(t)
+	sysconfig.UpdateConfig(db, "backup_webdav_username", "u", 0)
+	sysconfig.UpdateConfig(db, "backup_webdav_password", "p", 0)
+
+	cases := []struct {
+		status int
+		want   string
+	}{
+		{http.StatusUnauthorized, "用户名或密码错误"},
+		{http.StatusForbidden, "无权限访问"},
+		{http.StatusNotFound, "远程目录或文件不存在"},
+		{http.StatusConflict, "无法创建"},
+		{http.StatusRequestEntityTooLarge, "超过 WebDAV 服务器允许的大小"},
+		{http.StatusTooManyRequests, "请求过于频繁"},
+		{http.StatusInternalServerError, "服务器内部错误"},
+		{http.StatusServiceUnavailable, "服务暂时不可用"},
+		{http.StatusInsufficientStorage, "空间不足"},
+	}
+	for _, tc := range cases {
+		err := davHTTPStatusError(db, tc.status)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("HTTP %d 应提示 %q，实际 %v", tc.status, tc.want, err)
+		}
+	}
+
+	// 401 区分「没填」和「填了但不对」；协议本身不区分用户名错还是密码错。
+	for _, tc := range []struct {
+		user, pass, want string
+	}{
+		{"", "", "请填写 WebDAV 用户名和密码"},
+		{"", "p", "用户名未填写"},
+		{"u", "", "密码未填写"},
+		{"u", "p", "用户名或密码错误"},
+	} {
+		sysconfig.UpdateConfig(db, "backup_webdav_username", tc.user, 0)
+		sysconfig.UpdateConfig(db, "backup_webdav_password", tc.pass, 0)
+		err := davHTTPStatusError(db, http.StatusUnauthorized)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("401 user=%q pass=%q 应提示 %q，实际 %v", tc.user, tc.pass, tc.want, err)
+		}
+	}
+
+	// 真实 HTTP 请求失败时，状态码也应落到同一套中文原因。
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	sysconfig.UpdateConfig(db, "backup_webdav_url", srv.URL, 0)
+	sysconfig.UpdateConfig(db, "backup_webdav_dir", "", 0)
+	sysconfig.UpdateConfig(db, "backup_webdav_username", "u", 0)
+	sysconfig.UpdateConfig(db, "backup_webdav_password", "p", 0)
+	if _, err := TestWebDAV(db); err == nil || !strings.Contains(err.Error(), "用户名或密码错误") {
+		t.Fatalf("TestWebDAV 401 应提示用户名或密码错误，实际 %v", err)
+	}
+}
+
+func TestWebDAVConnectionErrorMessages(t *testing.T) {
+	if msg := explainDAVError(&url.Error{
+		Op: "Get", URL: "http://bad.invalid",
+		Err: &net.DNSError{Name: "bad.invalid", IsNotFound: true},
+	}).Error(); !strings.Contains(msg, "网络不通") || !strings.Contains(msg, "域名解析失败") {
+		t.Fatalf("DNS 失败提示不对：%s", msg)
+	}
+	if msg := explainDAVError(&url.Error{
+		Op: "Get", URL: "http://bad.invalid",
+		Err: &net.DNSError{Name: "bad.invalid", IsTimeout: true},
+	}).Error(); !strings.Contains(msg, "网络不通") || !strings.Contains(msg, "域名解析超时") {
+		t.Fatalf("DNS 超时提示不对：%s", msg)
+	}
+	if msg := explainDAVError(&net.OpError{
+		Op: "dial", Net: "tcp",
+		Err: os.NewSyscallError("connect", syscall.ECONNREFUSED),
+	}).Error(); !strings.Contains(msg, "网络不通") || !strings.Contains(msg, "拒绝连接") {
+		t.Fatalf("连接被拒提示不对：%s", msg)
+	}
+	if msg := explainDAVError(context.DeadlineExceeded).Error(); !strings.Contains(msg, "连接超时") {
+		t.Fatalf("超时提示不对：%s", msg)
+	}
+	if msg := explainDAVError(fmt.Errorf("Get https://nas: server gave HTTP response to HTTPS client")).Error(); !strings.Contains(msg, "协议不对") {
+		t.Fatalf("协议不匹配提示不对：%s", msg)
+	}
+
+	// 真正连一个已关闭的本地端口，确认网络错误在 HTTP 客户端这一层被识别。
+	db := testDB(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	closedURL := srv.URL
+	srv.Close()
+	sysconfig.UpdateConfig(db, "backup_webdav_url", closedURL, 0)
+	sysconfig.UpdateConfig(db, "backup_webdav_dir", "", 0)
+	if _, err := TestWebDAV(db); err == nil || !strings.Contains(err.Error(), "网络不通") {
+		t.Fatalf("已关闭端口应提示网络不通，实际 %v", err)
 	}
 }
 

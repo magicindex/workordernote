@@ -43,6 +43,7 @@
           :class="!enabled ? 'text-muted-foreground' : result?.ok ? 'text-emerald-600 dark:text-emerald-400' : result ? 'text-destructive' : 'text-muted-foreground'"
           data-webdav-test-status
           :data-state="!enabled ? 'disabled' : testing ? 'testing' : result ? (result.ok ? 'ok' : 'error') : 'idle'"
+          :title="result?.message || ''"
         >
           <span class="h-2 w-2 rounded-full" :class="!enabled ? 'bg-muted-foreground/40' : testing ? 'bg-amber-400' : result?.ok ? 'bg-emerald-500' : result ? 'bg-rose-500' : 'bg-muted-foreground/50'"></span>
           <span v-if="!enabled">未启用</span>
@@ -53,6 +54,10 @@
         </span>
       </div>
     </div>
+
+    <p v-if="result && !result.ok" class="break-words px-4 pb-2 text-xs font-medium leading-5 text-destructive" role="alert" data-webdav-test-result>
+      {{ result.message }}
+    </p>
 
     <p v-if="backupNotice" class="px-4 pb-2 text-xs font-medium" :class="backupNoticeOk ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'" data-webdav-test-backup-result>
       {{ backupNotice }}

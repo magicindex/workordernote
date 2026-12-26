@@ -1,12 +1,14 @@
 package backup
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"gorm.io/gorm"
@@ -38,7 +41,10 @@ func webdavTargetAt(db *gorm.DB, dir, name string) (string, error) {
 	}
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme == "" || u.Host == "" {
-		return "", fmt.Errorf("WebDAV 地址不合法")
+		return "", fmt.Errorf("WebDAV 地址不合法（请以 http:// 或 https:// 开头，例如 http://192.168.3.202:5005）")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("WebDAV 地址只支持 http:// 或 https://")
 	}
 	sub := strings.Trim(strings.TrimSpace(dir), "/")
 	u.Path = strings.TrimRight(u.Path, "/")
@@ -82,8 +88,8 @@ func davClient(db *gorm.DB) *http.Client {
 	return &http.Client{Timeout: 90 * time.Second, Transport: transport}
 }
 
-// explainDAVError 给证书类失败补一句能照着做的建议；原始错误仍包在 %w 里，
-// 页面上的「上次备份结果」与日志都能看到完整原因。
+// explainDAVError 把连接错误翻成用户能照着排查的中文原因；原始错误仍包在 %w 里，
+// 页面上的「上次备份结果」与日志都能看到完整底层原因。
 func explainDAVError(err error) error {
 	var (
 		certErr *tls.CertificateVerificationError
@@ -93,7 +99,91 @@ func explainDAVError(err error) error {
 	if errors.As(err, &certErr) || errors.As(err, &hostErr) || errors.As(err, &caErr) {
 		return fmt.Errorf("%w（HTTPS 证书不受信任或与访问地址不匹配：可改用证书里的主机名，或在「数据备份」里开启「跳过 HTTPS 证书校验」）", err)
 	}
-	return err
+
+	// 协议填反：https:// 连到了只会 HTTP 的端口。Go 的报错比较技术化，
+	// 这里补一句能直接检查的提示。
+	message := err.Error()
+	if strings.Contains(message, "server gave HTTP response to HTTPS client") ||
+		strings.Contains(message, "first record does not look like a TLS handshake") {
+		return fmt.Errorf("WebDAV 地址协议不对：地址填了 https://，但服务器看起来是 HTTP；请把地址改成 http:// 再试（%w）", err)
+	}
+
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		if dnsErr.IsTimeout {
+			return fmt.Errorf("网络不通：域名解析超时（%s）；请检查服务器地址和网络（%w）", dnsErr.Name, err)
+		}
+		return fmt.Errorf("网络不通：域名解析失败（%s）；请检查服务器地址是否写错、网络是否通（%w）", dnsErr.Name, err)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("连接超时：网络不通或服务器 90 秒内没有响应（%w）", err)
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return fmt.Errorf("连接超时：网络不通或服务器没有响应（%w）", err)
+	}
+	switch {
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return fmt.Errorf("网络不通：服务器拒绝连接（请检查地址端口、WebDAV 服务是否启动；%w）", err)
+	case errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH):
+		return fmt.Errorf("网络不通：找不到目标服务器（请检查网络或防火墙；%w）", err)
+	case errors.Is(err, syscall.ECONNRESET):
+		return fmt.Errorf("连接被服务器重置（网络不稳定，或服务中断了连接；%w）", err)
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return fmt.Errorf("连接被服务器提前断开（请检查协议、端口和 WebDAV 服务；%w）", err)
+	}
+	return fmt.Errorf("网络不通或 WebDAV 服务无法连接（%w）", err)
+}
+
+// davHTTPStatusError 把 WebDAV 的 HTTP 状态翻成可操作的中文提示。
+// 401 无法分辨用户名错还是密码错（标准协议只返回「未认证」），所以按
+// 用户名/密码是否填写分别提示；两项都填了就是「用户名或密码错误」。
+func davHTTPStatusError(db *gorm.DB, status int) error {
+	switch status {
+	case http.StatusUnauthorized:
+		user, _ := sysconfig.GetConfig(db, "backup_webdav_username", 0)
+		pass, _ := sysconfig.GetConfig(db, "backup_webdav_password", 0)
+		user = strings.TrimSpace(user)
+		switch {
+		case user == "" && pass == "":
+			return errors.New("需要登录认证（HTTP 401）：请填写 WebDAV 用户名和密码；坚果云、邮箱类 WebDAV 通常要填应用密码")
+		case user == "":
+			return errors.New("用户名未填写（HTTP 401 认证失败）")
+		case pass == "":
+			return errors.New("密码未填写（HTTP 401 认证失败；坚果云、邮箱类 WebDAV 通常要填应用密码）")
+		default:
+			return errors.New("用户名或密码错误（HTTP 401 认证失败）；坚果云、邮箱类 WebDAV 通常要填应用密码")
+		}
+	case http.StatusForbidden:
+		return errors.New("无权限访问（HTTP 403）：账号没有该目录的读写权限，或服务器拒绝了该账号的访问")
+	case http.StatusNotFound:
+		return errors.New("远程目录或文件不存在（HTTP 404）：请检查服务器地址、路径和子目录")
+	case http.StatusBadRequest:
+		return errors.New("请求被 WebDAV 服务器拒绝（HTTP 400）：请检查地址和请求格式")
+	case http.StatusMethodNotAllowed:
+		return errors.New("WebDAV 服务器不支持这个操作（HTTP 405）")
+	case http.StatusConflict:
+		return errors.New("远程目录不存在或无法创建（HTTP 409）：请检查路径的上级目录是否存在、账号是否有权限")
+	case http.StatusRequestEntityTooLarge:
+		return errors.New("备份文件超过 WebDAV 服务器允许的大小（HTTP 413）")
+	case http.StatusLocked:
+		return errors.New("远程资源被锁定（HTTP 423）")
+	case http.StatusTooManyRequests:
+		return errors.New("请求过于频繁（HTTP 429），请稍后再试")
+	case http.StatusInternalServerError:
+		return errors.New("WebDAV 服务器内部错误（HTTP 500）")
+	case http.StatusBadGateway:
+		return errors.New("WebDAV 网关错误（HTTP 502）")
+	case http.StatusServiceUnavailable:
+		return errors.New("WebDAV 服务暂时不可用（HTTP 503）")
+	case http.StatusGatewayTimeout:
+		return errors.New("WebDAV 服务响应超时（HTTP 504）")
+	default:
+		if status == 507 {
+			return errors.New("WebDAV 服务器空间不足（HTTP 507）")
+		}
+		return fmt.Errorf("WebDAV 返回 HTTP %d", status)
+	}
 }
 
 // DAVDir 是远程目录选择器里的一项。
@@ -146,14 +236,11 @@ func BrowseWebDAV(db *gorm.DB, overridePath *string) (DAVBrowseResult, error) {
 		return DAVBrowseResult{}, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		return DAVBrowseResult{}, fmt.Errorf("认证失败（HTTP %d），请检查用户名/密码", resp.StatusCode)
-	}
-	if resp.StatusCode == 404 {
-		return DAVBrowseResult{}, fmt.Errorf("远程目录不存在，请检查地址与路径")
+	if resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404 {
+		return DAVBrowseResult{}, davHTTPStatusError(db, resp.StatusCode)
 	}
 	if resp.StatusCode != 207 && resp.StatusCode != 200 {
-		return DAVBrowseResult{}, fmt.Errorf("WebDAV 返回 HTTP %d", resp.StatusCode)
+		return DAVBrowseResult{}, davHTTPStatusError(db, resp.StatusCode)
 	}
 	var ms struct {
 		Responses []davBrowseResponse `xml:"response"`
@@ -225,9 +312,9 @@ func TestWebDAV(db *gorm.DB) (int64, error) {
 	case 207, 200, 404:
 		return latency, nil
 	case 401, 403:
-		return latency, fmt.Errorf("认证失败（HTTP %d），请检查用户名/密码", resp.StatusCode)
+		return latency, davHTTPStatusError(db, resp.StatusCode)
 	default:
-		return latency, fmt.Errorf("WebDAV 返回 HTTP %d", resp.StatusCode)
+		return latency, davHTTPStatusError(db, resp.StatusCode)
 	}
 }
 
@@ -240,12 +327,12 @@ func uploadWebDAV(db *gorm.DB, file, name string) (string, error) {
 	// MKCOL 子目录：父目录必须存在，这里只建配置里那一层。
 	if dirURL, err := webdavTarget(db, ""); err == nil && dirURL != strings.TrimRight(target, "/") {
 		resp, err := davRequest(db, "MKCOL", dirURL, nil, nil)
-		if err == nil {
-			resp.Body.Close()
-			if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusMethodNotAllowed &&
-				resp.StatusCode != http.StatusConflict && resp.StatusCode != http.StatusOK {
-				return "", fmt.Errorf("创建目录失败（HTTP %d）", resp.StatusCode)
-			}
+		if err != nil {
+			return "", err
+		}
+		resp.Body.Close()
+		if (resp.StatusCode < 200 || resp.StatusCode >= 300) && resp.StatusCode != http.StatusMethodNotAllowed {
+			return "", davHTTPStatusError(db, resp.StatusCode)
 		}
 	}
 
@@ -261,7 +348,7 @@ func uploadWebDAV(db *gorm.DB, file, name string) (string, error) {
 	defer resp.Body.Close()
 	io.Copy(io.Discard, resp.Body)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+		return "", davHTTPStatusError(db, resp.StatusCode)
 	}
 	return target, nil
 }
