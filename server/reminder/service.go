@@ -390,8 +390,10 @@ func CreateNote(db *gorm.DB, userID uint, title, notes, originClientID string) (
 
 // updateCompletionNote 改「完成备注」（用户 2026-11-13：编辑属性里新建备注和完成备注
 // 要能一起看到、一起改）。两种来源：
-//   · 一次性任务：`reminders.completed_note`（completionID = 0）；
-//   · 循环任务的某一次完成：`completions.note`（带 completionID）。
+//
+//	· 一次性任务：`reminders.completed_note`（completionID = 0）；
+//	· 循环任务的某一次完成：`completions.note`（带 completionID）。
+//
 // 改的是历史文字，不重算完成时间，也不动 due_at。
 func updateCompletionNote(db *gorm.DB, userID, reminderID, completionID uint, note string) (ReminderDTO, error) {
 	note = normalizeCompletionNote(note)
@@ -946,8 +948,8 @@ func listReminders(db *gorm.DB, userID uint, view, query string, listIDs []uint,
 			ChannelTargets: targetsByReminder[row.ID],
 			ListName:       listNames[row.ListID],
 			ListColor:      listColors[row.ListID],
-			CycleIndex: cycle,
-			CanDelete:  row.UserID == userID,
+			CycleIndex:     cycle,
+			CanDelete:      row.UserID == userID,
 		})
 	}
 	return result, nil
@@ -1584,8 +1586,9 @@ func listCompletedHistory(db *gorm.DB, userID uint, rng CompletedRange, query st
 		// 记事不撤销；信用卡还款记录要连账单的「已还」一起撤回（卡片上另入口）；
 		// 同一提醒只有最近一次完成能撤。
 		item.Undoable = owner.Kind != KindNote && owner.CardID == 0 && latestDone[h.ReminderID] == h.ID
-		// 完成时段从这条提醒的录入时间算起（用户 2026-10-22 的示例：
-		// 2 号录入、5 号完成，就要能看到 2 号 → 5 号这一整段）。
+		// 完成时段：有计划开始时间的任务从开始时间算起；普通待办从录入时间算起
+		// （用户 2026-10-22 的示例：2 号录入、5 号完成，看到 2 号 → 5 号这一整段；
+		// 2026-12-26 修正：计划任务优先用开始时间，不再拿录入时间当起点）。
 		if !owner.CreatedAt.IsZero() {
 			created := owner.CreatedAt
 			item.CreatedAt = &created
@@ -1614,8 +1617,8 @@ func listCompletedHistory(db *gorm.DB, userID uint, rng CompletedRange, query st
 			StartAt:   r.StartAt,
 			ListID:    r.ListID, ListName: listNames[r.ListID],
 			RepeatRule: r.RepeatRule, ReminderExists: true,
-			Note:       r.CompletedNote,
-			Notes:      r.Notes,
+			Note:  r.CompletedNote,
+			Notes: r.Notes,
 			// 一次性的完成（以及异常情况下带 completed_at 的循环任务）直接清掉完成态即可。
 			Undoable: r.Kind != KindNote && r.CardID == 0,
 		})

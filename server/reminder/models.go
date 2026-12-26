@@ -342,12 +342,14 @@ type CompletedItemDTO struct {
 	ReminderID  uint      `json:"reminder_id"`
 	Title       string    `json:"title"`
 	CompletedAt time.Time `json:"completed_at"`
-	// CreatedAt 是底层提醒的**录入时间**，前端据此在完成记录后显示
-	// 「完成时段：录入 → 完成 · 共多久」（用户 2026-10-22 要求）。
+	// CreatedAt 是底层提醒的**录入时间**。完成时段优先从计划任务的 StartAt 算起；
+	// 普通待办没有开始时间，才用录入时间作为起点（用户 2026-10-22 要求，
+	// 2026-12-26 修正为计划任务从开始时间算）。
 	// 历史行靠回查提醒取得；提醒即使已软删除也还能取到，取不到时为空。
-	CreatedAt    *time.Time `json:"created_at,omitempty"`
+	CreatedAt *time.Time `json:"created_at,omitempty"`
 	// StartAt 是**计划任务**的开始时间（计划页建的才有，普通待办为空）。
-	// 打印「开始时间」列用：有它就印它，没有退回录入时间（用户 2026-11-16 明确）。
+	// 打印「开始时间」列用：有它就印它，没有退回录入时间（用户 2026-11-16 明确）；
+	// 也是完成时段的首选起点。
 	StartAt      *time.Time `json:"start_at,omitempty"`
 	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
 	ListID       uint       `json:"list_id"`

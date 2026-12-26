@@ -94,7 +94,7 @@ func TestCompletedHistoryUnionsReminderAndHistorySources(t *testing.T) {
 	if got := byTitle["一条记事"]; got.Source != "reminder" || got.Kind != KindNote {
 		t.Fatalf("记事应来自 reminder 且 kind=note，实际 %+v", got)
 	}
-	// 「完成时段」要靠录入时间算：两个来源都必须回填，历史行（重复提醒）也一样。
+	// 「完成时段」的兜底起点是录入时间：两个来源都必须回填，历史行（重复提醒）也一样。
 	if got := byTitle["每天还款提醒"]; got.CreatedAt == nil || !got.CreatedAt.Equal(repeating.CreatedAt) {
 		t.Fatalf("历史行的录入时间应从底层提醒回填，实际 %+v", got.CreatedAt)
 	}
