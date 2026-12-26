@@ -1,4 +1,4 @@
-# 工作序记 (WorkOrderNote) 0.56.0
+# 工作序记 (WorkOrderNote) 0.56.1
 
 任务、记事与日历一体的提醒应用。飞牛 NAS 上以 Docker 部署。
 
@@ -8,7 +8,7 @@
 ## 访问
 
 - 201（本机）应用中心版：<http://192.168.3.201:8907/>，容器 `workordernote-store`，镜像
-  `ghcr.io/magicindex/workordernote:0.56.0`，数据 `/vol1/@appdata/com.cyberzero.workordernote/data`
+  `ghcr.io/magicindex/workordernote:0.56.1`，数据 `/vol1/@appdata/com.cyberzero.workordernote/data`
 - 200（远端）应用中心版：<http://192.168.3.200:8907/>，同上镜像与数据路径
 - 旧的 8906 生产容器（`/vol1/1000/Docker/workordernote/docker-compose.yml`）当前未运行；
   实际在用的是应用中心商店版容器，两者共用同一份数据，**不要同时启动**。
@@ -363,6 +363,12 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
   `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
   应用中心桌面打开并绑定飞牛账号。
+- **0.56.1 养车录布局压缩 / 完成时段按日期边界，仅更新 201/200 容器（2026-12-27 00:0x）**：用户 2026-12-27 说「更新容器」。
+  · 源码 `41b4760`（本地 tag `v0.56.1`）；镜像 `ghcr.io/magicindex/workordernote:0.56.1`（image ID `sha256:5d4e29dc1caac6ec7a36d652e6e22169acde7e7d0b610b387258e31fc74a6356`，93.9MB）；商店包 `com.cyberzero.workordernote_0.56.1_amd64.fpk`（sha256 `2255f36acf2472ed27765ac8cd5ab1274101cc367030220048a027321b2bacb7`，1,078,302 B）。未推 GitHub/Gitea、未建 Release、未上传商店包。
+  · 201：停应用 → 备份 `data.bak-pre0561-20261227-000113.tgz`（15M）→ uninstall → install-fpk 0.56.1 → 停应用 → 恢复 data（817:810）→ start；`/api/version` = 0.56.1 / 41b4760；数据计数 1 用户 / 2362 提醒 / 709 清单 / 224 完成记录 / 2 养车记录，与备份前一致。
+  · 200：镜像 `docker save` → 上传 → `fnos-cli docker request appcgi.dockermgr.imageLoad` 预载（image ID 相同）；FPK 上传 → 停应用 → 备份 `data.bak-pre0561-20261227-000232.zip`（21.5MB）→ uninstall → install-fpk 0.56.1 → 停应用 → 恢复 data → chown 946 → start；`/api/version` = 0.56.1 / 41b4760；DB 3,235,840 B，与备份前一致；2 个账号保留。
+  · 201/200 同步 00:05:03 ok，对端 0.56.1、2 个账号；201 拉取跳过 1247、推送跳过 1593，无新增/覆盖。0.56.1 含养车录按类型合并/车辆小卡片/保养提醒压缩，以及完成时段时间段与非当天任务按日期 00:00–23:59（编辑器 +结束 与旧时间段也按边界回显）。
+  · 验证：`npm run build`；`go test ./server`、`go test ./reminder -run TestCompletedItemCarriesRangeEnd`；0.56.1 镜像上 `verify-222` 7/7、`verify-224` 5/5；临时实例 `verify-218` 38/38、`verify-220` 23/23、`verify-221` 25/25、`verify-223` 7/7、`verify-101` 18/18、`verify-108` 14/14、`verify-217` 通过。
 - **0.56.0 车辆管理 / 保养里程 / WebDAV 错误原因 / 完成时段修复并部署 201/200（2026-12-26 21:1x）**：用户要求发版并更新 201、200 容器。
   · 源码 `6eeaee0`，tag `v0.56.0`；镜像 `ghcr.io/magicindex/workordernote:0.56.0`（digest `sha256:3466bf664d70d0d2a69dda0faddc15baa421fe8bc701378e968fc08d29d63d28`）；Gitea Release **v0.56.0（id 318）**、GitHub Release **v0.56.0（id 498426967）**；商店包 `com.cyberzero.workordernote_0.56.0_amd64.fpk`（sha256 `9bab8c229e927d54b12d634f80e7262dc392e6922195f4d01dcb5d1550af0b53`）。
   · 201：停应用 → 备份 `data.bak-pre0560-20261226-211130.tgz`（15M）→ uninstall → install-fpk 0.56.0 → 停应用 → 恢复 data（817:810）→ start；`/api/version` = 0.56.0 / 6eeaee0；数据计数与备份前一致（1 用户 / 2362 提醒 / 709 清单 / 224 完成记录 / 1 养车记录）。
