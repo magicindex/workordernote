@@ -479,3 +479,41 @@ func TestMultiListFilter(t *testing.T) {
 		t.Fatalf("按工作清单筛已完成应有 1 条，实际 %+v", histOther)
 	}
 }
+
+// 时间段任务的完成时段要按「开始日期 00:00 – 结束日期 23:59」展示（用户 2026-12-26），
+// 已完成接口必须把底层任务的 end_at 一并带回来；否则前端拿不到时间段终点。
+func TestCompletedItemCarriesRangeEnd(t *testing.T) {
+	cleanup := testDB(t)
+	defer cleanup()
+
+	const userID = 17
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 22, 23, 59, 0, 0, loc)
+	end := time.Date(2026, 12, 26, 0, 59, 0, 0, loc)
+	item, err := createReminder(appDB, userID, SaveReminderInput{
+		Title: "时间段测试", StartAt: &start, EndAt: &end,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := completeReminder(appDB, userID, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := listCompletedHistory(appDB, userID, CompletedRange{}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.Title != "时间段测试" {
+			continue
+		}
+		if row.EndAt == nil || !row.EndAt.Equal(end) {
+			t.Fatalf("完成记录应带回时间段结束时间 %s，实际 %+v", end, row.EndAt)
+		}
+		return
+	}
+	t.Fatal("已完成里找不到时间段测试")
+}

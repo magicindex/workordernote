@@ -19,10 +19,12 @@ export interface CompletedItem {
   reminder_id: number
   title: string
   completed_at: string
-  /** 底层提醒的录入时间：普通待办显示「完成时段（录入 → 完成）」；有计划开始时间的任务以 start_at 为起点 */
+  /** 底层提醒的录入时间：普通待办显示「完成时段（录入 → 完成）」；时间段任务按 start_at/end_at 的日期边界展示 */
   created_at?: string | null
   /** 计划任务的开始时间（计划页建的任务才有）；普通待办为空 */
   start_at?: string | null
+  /** 时间段任务的结束时间；完成时段按开始日期 00:00、结束日期 23:59 展示 */
+  end_at?: string | null
   scheduled_for?: string | null
   list_id: number
   list_name: string

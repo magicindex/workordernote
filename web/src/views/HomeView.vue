@@ -1964,13 +1964,23 @@ function formatCompletedAt(value: string | null | undefined) {
   if (!value) return ''
   return formatFullDue(value)
 }
-type CompletionSpanEntry = { start_at?: string | null; created_at?: string | null; completed_at?: string | null }
+type CompletionSpanEntry = { start_at?: string | null; end_at?: string | null; created_at?: string | null; completed_at?: string | null }
 /**
  * 「完成时段」的原始数据；缺任一端或时间非法时返回 null，那一行不显示。
- * 有计划开始时间的任务从开始时间算到完成；普通待办没有开始时间，仍从录入时间算。
+ * 时间段任务按开始日期 00:00、结束日期 23:59 展示（用户 2026-12-26 要求）；
+ * 普通任务仍从计划开始时间（没有就用录入时间）算到实际完成时间。
  * 开始时间晚于完成时间（比如提前完成）时退回录入时间，避免出现未来起点。
  */
 function completionSpanInfo(entry: CompletionSpanEntry) {
+  if (entry.start_at && entry.end_at) {
+    const startDate = new Date(entry.start_at)
+    const endDate = new Date(entry.end_at)
+    if (!Number.isNaN(startDate.getTime()) && !Number.isNaN(endDate.getTime())) {
+      const start = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate(), 0, 0, 0, 0)
+      const end = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate(), 23, 59, 0, 0)
+      return { start, end, span: Math.max(0, end.getTime() - start.getTime()) }
+    }
+  }
   if (!entry.completed_at) return null
   const end = new Date(entry.completed_at)
   if (Number.isNaN(end.getTime())) return null
@@ -1987,7 +1997,7 @@ function completionSpanInfo(entry: CompletionSpanEntry) {
   // 同步过来的数据可能有时钟差：结束早于开始时按 0 算，不显示负数。
   return { start, end, span: Math.max(0, end.getTime() - start.getTime()) }
 }
-/** 起止时间：计划任务的开始 → 完成；普通待办用录入 → 完成。 */
+/** 起止时间：时间段按日期 00:00–23:59；普通任务按计划开始（或录入）→ 完成。 */
 function completionSpanRange(entry: CompletionSpanEntry) {
   const info = completionSpanInfo(entry)
   return info ? `${formatSpanStamp(info.start)} – ${formatSpanStamp(info.end)}` : ''

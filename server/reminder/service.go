@@ -1586,9 +1586,8 @@ func listCompletedHistory(db *gorm.DB, userID uint, rng CompletedRange, query st
 		// 记事不撤销；信用卡还款记录要连账单的「已还」一起撤回（卡片上另入口）；
 		// 同一提醒只有最近一次完成能撤。
 		item.Undoable = owner.Kind != KindNote && owner.CardID == 0 && latestDone[h.ReminderID] == h.ID
-		// 完成时段：有计划开始时间的任务从开始时间算起；普通待办从录入时间算起
-		// （用户 2026-10-22 的示例：2 号录入、5 号完成，看到 2 号 → 5 号这一整段；
-		// 2026-12-26 修正：计划任务优先用开始时间，不再拿录入时间当起点）。
+		// 完成时段：时间段任务带 StartAt/EndAt，前端按开始日期 00:00、结束日期 23:59
+		// 展示；普通任务从开始时间（没有则录入时间）算到完成时间。
 		if !owner.CreatedAt.IsZero() {
 			created := owner.CreatedAt
 			item.CreatedAt = &created
@@ -1598,6 +1597,10 @@ func listCompletedHistory(db *gorm.DB, userID uint, rng CompletedRange, query st
 		if owner.StartAt != nil {
 			startAt := *owner.StartAt
 			item.StartAt = &startAt
+		}
+		if owner.EndAt != nil {
+			endAt := *owner.EndAt
+			item.EndAt = &endAt
 		}
 		// 历史行本身不带清单归属，只能回查后在这里按清单过滤
 		if len(listIDs) > 0 && !containsID(listIDs, item.ListID) {
@@ -1615,6 +1618,7 @@ func listCompletedHistory(db *gorm.DB, userID uint, rng CompletedRange, query st
 			Title: r.Title, CompletedAt: *r.CompletedAt, Kind: r.Kind,
 			CreatedAt: &created,
 			StartAt:   r.StartAt,
+			EndAt:     r.EndAt,
 			ListID:    r.ListID, ListName: listNames[r.ListID],
 			RepeatRule: r.RepeatRule, ReminderExists: true,
 			Note:  r.CompletedNote,

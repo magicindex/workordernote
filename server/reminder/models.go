@@ -350,7 +350,10 @@ type CompletedItemDTO struct {
 	// StartAt 是**计划任务**的开始时间（计划页建的才有，普通待办为空）。
 	// 打印「开始时间」列用：有它就印它，没有退回录入时间（用户 2026-11-16 明确）；
 	// 也是完成时段的首选起点。
-	StartAt      *time.Time `json:"start_at,omitempty"`
+	StartAt *time.Time `json:"start_at,omitempty"`
+	// EndAt 是时间段任务的结束时间（有开始和结束时才有）。完成时段按
+	// 开始日期 00:00、结束日期 23:59 展示（用户 2026-12-26 要求）。
+	EndAt        *time.Time `json:"end_at,omitempty"`
 	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
 	ListID       uint       `json:"list_id"`
 	ListName     string     `json:"list_name"`

@@ -424,11 +424,14 @@ function formatFullDue(value: string | null | undefined) {
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-// 点「+结束」：默认结束 = 开始 + 1 小时（没开始时间就先给一个今天 20:00），
-// 并直接把选择器展开，少一次点击。
+// 点「+结束」：一旦变成时间段，就按「开始日期 00:00、结束日期 23:59」取整
+// （用户 2026-12-26 要求）。原来按「开始 + 1 小时」会得到 23:59 → 次日 00:59；
+// 日期改到后面几天时就会变成 23:59 → 00:59。展开结束选择器，少一次点击。
 function enableEnd() {
   const base = editing.due_at ? new Date(editing.due_at) : new Date()
-  const end = new Date(base.getTime() + 60 * 60 * 1000)
+  const start = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 0, 0, 0, 0)
+  const end = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 23, 59, 0, 0)
+  editing.due_at = toLocalIso(start)
   editing.end_at = toLocalIso(end)
   endOpen.value = true
 }
@@ -436,10 +439,24 @@ function enableEnd() {
 function applyItem(item: ReminderItem) {
   detail.value = item
   canDelete.value = item.can_delete !== false
+  // 已有的时间段任务也按「开始日期 00:00、结束日期 23:59」回显；用户保存后写回。
+  // 原来 23:59 → 次日 00:59 的旧任务，打开编辑器就能看到边界时间。
+  let dueAt = item.due_at
+  let startAt = item.start_at || null
+  let endAt = item.end_at || null
+  if (startAt && endAt) {
+    const start = new Date(startAt)
+    const end = new Date(endAt)
+    if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
+      dueAt = toLocalIso(new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0))
+      startAt = dueAt
+      endAt = toLocalIso(new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 0, 0))
+    }
+  }
   Object.assign(editing, {
     id: item.id, title: item.title, notes: buildMergedNoteText(item), color: item.color || '', kind: item.kind || 'task', list_id: item.list_id,
-    priority: item.priority, due_at: item.due_at, all_day: item.all_day,
-    start_at: item.start_at || null, end_at: item.end_at || null,
+    priority: item.priority, due_at: dueAt, all_day: item.all_day,
+    start_at: startAt, end_at: endAt,
     repeat_rule: item.repeat_rule, calendar: item.calendar || 'solar',
     repeat_notify_minutes: item.repeat_notify_minutes || 0,
     channels: [...(item.channels || [])], version: item.version,
