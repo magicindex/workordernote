@@ -1,6 +1,6 @@
 /**
- * 完成时段（用户 2026-12-26）：
- *   1. 时间段任务按「开始日期 00:00 – 结束日期 23:59」展示；
+ * 完成时段（用户 2026-12-26 / 12-27）：
+ *   1. 时间段任务按「开始日期 00:00 – 实际完成时间（提交时间）」展示，总时长按提交时间算；
  *   2. 非当天任务（例如明天）按任务所在日期 00:00–23:59 展示；
  *   3. 当天任务仍从计划开始时间算到实际完成时间。
  *
@@ -90,11 +90,13 @@ const timeLabel = (page, iso) => page.evaluate((value) => {
 
     try {
       let todayCompletedAt = '';
+      let rangeCompletedAt = '';
       for (const res of [range, tomorrowTask, todayTask]) {
         const id = res.body.data.id;
         const done = await api(page, `/api/reminder/items/${id}/complete`, 'POST', { note: '完成时段自检' });
         if (done.status !== 200) check('任务标记完成', false, JSON.stringify(done.body).slice(0, 200));
         if (res === todayTask) todayCompletedAt = done.body?.data?.completed_at || '';
+        if (res === range) rangeCompletedAt = done.body?.data?.completed_at || '';
       }
       await page.goto(BASE + '/admin/completed', { waitUntil: 'domcontentloaded', timeout: 30000 });
       let found = false;
@@ -122,12 +124,12 @@ const timeLabel = (page, iso) => page.evaluate((value) => {
       const todaySpan = rows[TODAY_TITLE] || '';
 
       const rangeStart = await stampLabel(page, startAt, 0, 0);
-      const rangeEnd = await stampLabel(page, endAt, 23, 59);
-      check('时间段按开始日期 00:00 – 结束日期 23:59 展示',
+      const rangeEnd = rangeCompletedAt ? await timeLabel(page, rangeCompletedAt) : '';
+      check('时间段按开始日期 00:00 – 实际完成时间（提交时间）展示',
         rangeSpan.includes(rangeStart) && rangeSpan.includes(rangeEnd),
         JSON.stringify({ rangeStart, rangeEnd, rangeSpan }));
-      check('时间段时长 = 开始日期 0:00 到结束日期 23:59（约 1 天 23 小时）',
-        /共\s*1\s*天\s*23\s*小时/.test(rangeSpan), rangeSpan);
+      check('时间段时长按开始日期 0:00 到提交时间计算（约 2 天，显示天和小时）',
+        /共\s*2\s*天\s*\d+\s*小时/.test(rangeSpan), rangeSpan);
 
       const tomorrowStart = await stampLabel(page, tomorrow.toISOString(), 0, 0);
       const tomorrowEnd = await stampLabel(page, tomorrow.toISOString(), 23, 59);

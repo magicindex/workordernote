@@ -1974,7 +1974,9 @@ type CompletionSpanEntry = {
 }
 /**
  * 「完成时段」的原始数据；缺任一端或时间非法时返回 null，那一行不显示。
- * 时间段任务按开始日期 00:00、结束日期 23:59 展示（用户 2026-12-26 要求）；
+ * 时间段任务按开始日期 00:00 到实际完成时间（提交时间）展示，总时长也按这个算
+ * （用户 2026-12-27 截图：12月22日 00:00 – 12月26日 18:44，共几天几小时）；
+ * 完成时间早于开始日期时退回原来的结束日期 23:59，避免出现倒挂时段；
  * 非当天任务（例如明天）按任务所在日期 00:00–23:59 展示；
  * 当天任务仍从计划开始时间（没有就用录入时间）算到实际完成时间。
  * 开始时间晚于完成时间（比如提前完成）时退回录入时间，避免出现未来起点。
@@ -1985,6 +1987,10 @@ function completionSpanInfo(entry: CompletionSpanEntry) {
     const endDate = new Date(entry.end_at)
     if (!Number.isNaN(startDate.getTime()) && !Number.isNaN(endDate.getTime())) {
       const start = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate(), 0, 0, 0, 0)
+      const completed = entry.completed_at ? new Date(entry.completed_at) : null
+      if (completed && !Number.isNaN(completed.getTime()) && completed.getTime() >= start.getTime()) {
+        return { start, end: completed, span: completed.getTime() - start.getTime() }
+      }
       const end = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate(), 23, 59, 0, 0)
       return { start, end, span: Math.max(0, end.getTime() - start.getTime()) }
     }
@@ -2019,7 +2025,7 @@ function completionSpanInfo(entry: CompletionSpanEntry) {
   // 同步过来的数据可能有时钟差：结束早于开始时按 0 算，不显示负数。
   return { start, end, span: Math.max(0, end.getTime() - start.getTime()) }
 }
-/** 起止时间：时间段按日期 00:00–23:59；普通任务按计划开始（或录入）→ 完成。 */
+/** 起止时间：时间段按开始日期 00:00 → 实际完成；非当天任务按日期 00:00–23:59；普通当天任务按计划开始（或录入）→ 完成。 */
 function completionSpanRange(entry: CompletionSpanEntry) {
   const info = completionSpanInfo(entry)
   return info ? `${formatSpanStamp(info.start)} – ${formatSpanStamp(info.end)}` : ''
