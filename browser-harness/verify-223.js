@@ -100,6 +100,18 @@ const textOf = (page, selector) => page.$eval(selector, (el) => (el.textContent 
         && await textOf(page, '[data-carlog-stat-value="total"]') === '¥720.00',
         `${await textOf(page, '[data-carlog-filter-count]')} / ${await textOf(page, '[data-carlog-stat-value="total"]')}`);
 
+      const recordLayout = await page.$$eval('[data-carlog-type-card="maintenance"] [data-carlog-record]', (els) => els.map((el) => {
+        const detail = el.querySelector('[data-carlog-detail-row]');
+        return {
+          height: Math.round(el.getBoundingClientRect().height),
+          detailDisplay: detail ? getComputedStyle(detail).display : '',
+        };
+      }));
+      check('保养卡片的 2 条记录改成紧凑内联（明细 flex，每条高度 ≤ 80px）',
+        recordLayout.length === 2
+          && recordLayout.every((row) => row.detailDisplay === 'flex' && row.height <= 80),
+        JSON.stringify(recordLayout));
+
       const vehicleCards = await page.$$eval('[data-carlog-vehicle-switch]', (els) => els.map((el) => {
         const rect = el.getBoundingClientRect();
         return {

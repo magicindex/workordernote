@@ -305,12 +305,12 @@
         <section
           v-for="group in typeGroups"
           :key="group.category"
-          class="surface mt-3 rounded-2xl p-3 sm:p-4"
+          class="surface mt-2.5 rounded-2xl p-2.5 sm:p-3"
           :data-carlog-type-card="group.category"
         >
-          <header class="flex items-center gap-2.5 border-b border-border/50 pb-2">
+          <header class="flex items-center gap-2 border-b border-border/50 pb-1.5">
             <span
-              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
               :class="group.meta.tone"
               v-html="group.meta.icon"
             ></span>
@@ -320,7 +320,7 @@
                 <span class="text-[10px] font-semibold text-muted-foreground" :data-carlog-type-count="group.category">{{ group.records.length }} 笔</span>
               </div>
             </div>
-            <p class="shrink-0 text-base font-extrabold leading-5 text-foreground" :data-carlog-type-total="group.category">
+            <p class="shrink-0 text-sm font-extrabold leading-5 text-foreground" :data-carlog-type-total="group.category">
               {{ formatYuan(group.totalCents) }}
             </p>
           </header>
@@ -329,69 +329,67 @@
             <article
               v-for="record in group.records"
               :key="record.id"
-              class="py-2.5"
+              class="py-1.5"
               :data-carlog-record="record.id"
               :data-carlog-record-category="record.category"
             >
-              <div class="flex items-start gap-2.5">
-                <div class="min-w-0 flex-1">
-                  <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-muted-foreground">
-                    <span>{{ record.date }}</span>
-                    <span class="max-w-full truncate">{{ record.vehicle || '我的车' }}</span>
-                  </div>
-                  <h3 class="mt-0.5 break-words text-sm font-extrabold leading-5 text-foreground sm:text-[15px]">
-                    {{ record.title }}
-                  </h3>
-                </div>
-                <div class="flex shrink-0 flex-col items-end gap-1.5">
-                  <p class="whitespace-nowrap text-sm font-extrabold leading-5 text-foreground sm:text-base">
+              <div class="flex items-start justify-between gap-2">
+                <h3 class="min-w-0 break-words text-[13px] font-extrabold leading-5 text-foreground sm:text-sm">
+                  {{ record.title }}
+                </h3>
+                <div class="flex shrink-0 items-center gap-1">
+                  <p class="whitespace-nowrap text-[13px] font-extrabold leading-5 text-foreground sm:text-sm">
                     {{ formatYuan(record.cost_cents) }}
                   </p>
                   <div class="flex items-center gap-0.5">
                     <button
                       type="button"
-                      class="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                      class="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground sm:h-6 sm:w-6"
                       :aria-label="`编辑「${record.title}」`"
                       title="编辑"
                       :data-carlog-edit="record.id"
                       @click="openEdit(record)"
                     >
-                      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" class="h-4 w-4 sm:h-3.5 sm:w-3.5" fill="none" stroke="currentColor" aria-hidden="true">
                         <path d="m4.5 19.5 4.1-.9L19 8.2a1.8 1.8 0 0 0 0-2.6l-.6-.6a1.8 1.8 0 0 0-2.6 0L5.4 15.4l-.9 4.1Z" stroke-width="1.7" stroke-linejoin="round"/>
                         <path d="m14.2 6.6 3.2 3.2" stroke-width="1.7" stroke-linecap="round"/>
                       </svg>
                     </button>
                     <button
                       type="button"
-                      class="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-rose-500/10 hover:text-rose-500"
+                      class="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition hover:bg-rose-500/10 hover:text-rose-500 sm:h-6 sm:w-6"
                       :aria-label="`删除「${record.title}」`"
                       title="删除"
                       :data-carlog-delete="record.id"
                       @click="askDelete(record)"
                     >
-                      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" class="h-4 w-4 sm:h-3.5 sm:w-3.5" fill="none" stroke="currentColor" aria-hidden="true">
                         <path d="M4 7h16M9 7V5h6v2M7 7l.8 12.2A2 2 0 0 0 9.8 21h4.4a2 2 0 0 0 2-1.8L17 7M10 11v6M14 11v6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
                       </svg>
                     </button>
                   </div>
                 </div>
               </div>
-              <dl
-                v-if="(recordDetailFields.get(record.id) || []).length"
-                class="carlog-detail-grid mt-2 grid gap-px overflow-hidden rounded-lg border border-border/60 bg-border/40"
-                :data-carlog-detail-row="record.id"
-              >
-                <div
-                  v-for="field in (recordDetailFields.get(record.id) || [])"
-                  :key="field.key"
-                  class="min-w-0 bg-background/55 px-2.5 py-1.5"
-                  :data-carlog-detail-field="field.key"
+              <div class="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[10px] font-semibold leading-4 text-muted-foreground">
+                <span>{{ record.date }}</span>
+                <span class="max-w-full truncate">{{ record.vehicle || '我的车' }}</span>
+                <dl
+                  v-if="(recordDetailFields.get(record.id) || []).length"
+                  class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0"
+                  :data-carlog-detail-row="record.id"
                 >
-                  <dt class="text-[10px] font-bold text-muted-foreground" data-carlog-detail-label>{{ field.label }}</dt>
-                  <dd class="mt-0.5 break-words text-xs font-semibold leading-5 text-foreground" data-carlog-detail-value>{{ field.value }}</dd>
-                </div>
-              </dl>
-              <p v-if="record.note" class="mt-2 flex gap-2 text-[11px] leading-4 text-muted-foreground">
+                  <div
+                    v-for="field in (recordDetailFields.get(record.id) || [])"
+                    :key="field.key"
+                    class="flex min-w-0 items-baseline gap-1"
+                    :data-carlog-detail-field="field.key"
+                  >
+                    <dt class="shrink-0 text-[10px] font-bold text-muted-foreground/80" data-carlog-detail-label>{{ field.label }}</dt>
+                    <dd class="min-w-0 break-words text-[11px] font-semibold leading-4 text-foreground/80" data-carlog-detail-value>{{ field.value }}</dd>
+                  </div>
+                </dl>
+              </div>
+              <p v-if="record.note" class="mt-0.5 flex gap-1.5 text-[10px] leading-4 text-muted-foreground">
                 <span class="shrink-0 font-bold text-foreground/55">{{ group.meta.noteLabel }}</span>
                 <span class="min-w-0 whitespace-pre-line break-words">{{ record.note }}</span>
               </p>
@@ -1632,8 +1630,5 @@ onMounted(() => {
 }
 .carlog-filter-scroll::-webkit-scrollbar {
   display: none;
-}
-.carlog-detail-grid {
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
 }
 </style>
