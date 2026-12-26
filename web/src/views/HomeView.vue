@@ -1964,11 +1964,19 @@ function formatCompletedAt(value: string | null | undefined) {
   if (!value) return ''
   return formatFullDue(value)
 }
-type CompletionSpanEntry = { start_at?: string | null; end_at?: string | null; created_at?: string | null; completed_at?: string | null }
+type CompletionSpanEntry = {
+  start_at?: string | null
+  end_at?: string | null
+  due_at?: string | null
+  scheduled_for?: string | null
+  created_at?: string | null
+  completed_at?: string | null
+}
 /**
  * 「完成时段」的原始数据；缺任一端或时间非法时返回 null，那一行不显示。
  * 时间段任务按开始日期 00:00、结束日期 23:59 展示（用户 2026-12-26 要求）；
- * 普通任务仍从计划开始时间（没有就用录入时间）算到实际完成时间。
+ * 非当天任务（例如明天）按任务所在日期 00:00–23:59 展示；
+ * 当天任务仍从计划开始时间（没有就用录入时间）算到实际完成时间。
  * 开始时间晚于完成时间（比如提前完成）时退回录入时间，避免出现未来起点。
  */
 function completionSpanInfo(entry: CompletionSpanEntry) {
@@ -1978,6 +1986,20 @@ function completionSpanInfo(entry: CompletionSpanEntry) {
     if (!Number.isNaN(startDate.getTime()) && !Number.isNaN(endDate.getTime())) {
       const start = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate(), 0, 0, 0, 0)
       const end = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate(), 23, 59, 0, 0)
+      return { start, end, span: Math.max(0, end.getTime() - start.getTime()) }
+    }
+  }
+  // 非当天任务：按任务原定日期展示整天，不拿录入/完成时刻凑时长。
+  const scheduledAt = entry.scheduled_for || entry.due_at || entry.start_at
+  if (scheduledAt) {
+    const scheduled = new Date(scheduledAt)
+    const today = new Date()
+    if (!Number.isNaN(scheduled.getTime())
+      && (scheduled.getFullYear() !== today.getFullYear()
+        || scheduled.getMonth() !== today.getMonth()
+        || scheduled.getDate() !== today.getDate())) {
+      const start = new Date(scheduled.getFullYear(), scheduled.getMonth(), scheduled.getDate(), 0, 0, 0, 0)
+      const end = new Date(scheduled.getFullYear(), scheduled.getMonth(), scheduled.getDate(), 23, 59, 0, 0)
       return { start, end, span: Math.max(0, end.getTime() - start.getTime()) }
     }
   }

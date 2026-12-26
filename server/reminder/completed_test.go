@@ -513,6 +513,9 @@ func TestCompletedItemCarriesRangeEnd(t *testing.T) {
 		if row.EndAt == nil || !row.EndAt.Equal(end) {
 			t.Fatalf("完成记录应带回时间段结束时间 %s，实际 %+v", end, row.EndAt)
 		}
+		if row.ScheduledFor == nil || !row.ScheduledFor.Equal(start) {
+			t.Fatalf("完成记录应带回原定时间 %s，实际 %+v", start, row.ScheduledFor)
+		}
 		return
 	}
 	t.Fatal("已完成里找不到时间段测试")

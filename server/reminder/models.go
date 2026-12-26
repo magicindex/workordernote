@@ -353,7 +353,8 @@ type CompletedItemDTO struct {
 	StartAt *time.Time `json:"start_at,omitempty"`
 	// EndAt 是时间段任务的结束时间（有开始和结束时才有）。完成时段按
 	// 开始日期 00:00、结束日期 23:59 展示（用户 2026-12-26 要求）。
-	EndAt        *time.Time `json:"end_at,omitempty"`
+	EndAt *time.Time `json:"end_at,omitempty"`
+	// ScheduledFor 是原定时间；非当天任务的完成时段按这个日期取 00:00–23:59。
 	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
 	ListID       uint       `json:"list_id"`
 	ListName     string     `json:"list_name"`
