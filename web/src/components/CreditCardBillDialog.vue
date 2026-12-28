@@ -84,11 +84,11 @@
               <p v-else class="font-bold">未填</p>
             </div>
             <div>
-              <p class="text-muted-foreground">本期刷卡账单额</p>
+              <p class="text-muted-foreground">本期账单</p>
               <p class="font-bold tabular-nums">¥{{ formatCents(bill.current_charges_cents) }}</p>
             </div>
             <div>
-              <p class="text-muted-foreground">下期刷卡账单额</p>
+              <p class="text-muted-foreground">下期账单</p>
               <p class="font-bold tabular-nums">¥{{ formatCents(bill.next_charges_cents) }}</p>
             </div>
             <div>
@@ -111,7 +111,7 @@
             </p>
             <p class="tabular-nums">
               <template v-if="bill.current_statement_cents > 0">银行账单 ¥{{ formatCents(bill.current_statement_cents) }}（含本期刷卡 ¥{{ formatCents(bill.current_charges_cents) }} 明细）</template>
-              <template v-else>账单未填 · 本期刷卡账单额 ¥{{ formatCents(bill.current_charges_cents) }}</template>
+              <template v-else>账单未填 · 本期账单 ¥{{ formatCents(bill.current_charges_cents) }}</template>
               = <b class="text-[13px]">¥{{ formatCents(bill.current_repay_cents) }}</b>
             </p>
           </div>
@@ -126,7 +126,7 @@
             </p>
             <p class="tabular-nums">
               <template v-if="bill.next_statement_cents > 0">银行账单 ¥{{ formatCents(bill.next_statement_cents) }}（含下期刷卡 ¥{{ formatCents(bill.next_charges_cents) }} 明细）</template>
-              <template v-else>账单未填 · 下期刷卡账单额 ¥{{ formatCents(bill.next_charges_cents) }}</template>
+              <template v-else>账单未填 · 下期账单 ¥{{ formatCents(bill.next_charges_cents) }}</template>
               = <b class="text-[13px]">¥{{ formatCents(bill.next_repay_cents) }}</b>
             </p>
           </div>
@@ -215,8 +215,8 @@
             </div>
             <div class="bill-print-stats">
               <div><span>信用额度</span><b v-if="bill.limit_cents > 0">¥{{ formatCents(bill.limit_cents) }}</b><b v-else>未填</b></div>
-              <div><span>本期刷卡账单额</span><b>¥{{ formatCents(bill.current_charges_cents) }}</b></div>
-              <div><span>下期刷卡账单额</span><b>¥{{ formatCents(bill.next_charges_cents) }}</b></div>
+              <div><span>本期账单</span><b>¥{{ formatCents(bill.current_charges_cents) }}</b></div>
+              <div><span>下期账单</span><b>¥{{ formatCents(bill.next_charges_cents) }}</b></div>
               <div><span>已用 / 可用</span><b v-if="bill.limit_cents > 0">¥{{ formatCents(bill.used_cents) }} / ¥{{ formatCents(bill.available_cents) }}</b><b v-else>—</b></div>
             </div>
           </div>
@@ -226,7 +226,7 @@
               <div class="bill-print-repay-dates">{{ bill.current_period }} · 账单日 {{ bill.current_statement_date }} · 还款日 {{ bill.current_due_date }}</div>
               <div class="bill-print-repay-calc">
                 <template v-if="bill.current_statement_cents > 0">银行账单 ¥{{ formatCents(bill.current_statement_cents) }}（含本期刷卡 ¥{{ formatCents(bill.current_charges_cents) }} 明细）</template>
-                <template v-else>账单未填 · 本期刷卡账单额 ¥{{ formatCents(bill.current_charges_cents) }}</template>
+                <template v-else>账单未填 · 本期账单 ¥{{ formatCents(bill.current_charges_cents) }}</template>
                 = <b>¥{{ formatCents(bill.current_repay_cents) }}</b>
               </div>
             </div>
@@ -235,7 +235,7 @@
               <div class="bill-print-repay-dates">{{ bill.next_period }} · 账单日 {{ bill.next_statement_date }} · 还款日 {{ bill.next_due_date }}</div>
               <div class="bill-print-repay-calc">
                 <template v-if="bill.next_statement_cents > 0">银行账单 ¥{{ formatCents(bill.next_statement_cents) }}（含下期刷卡 ¥{{ formatCents(bill.next_charges_cents) }} 明细）</template>
-                <template v-else>账单未填 · 下期刷卡账单额 ¥{{ formatCents(bill.next_charges_cents) }}</template>
+                <template v-else>账单未填 · 下期账单 ¥{{ formatCents(bill.next_charges_cents) }}</template>
                 = <b>¥{{ formatCents(bill.next_repay_cents) }}</b>
               </div>
             </div>
