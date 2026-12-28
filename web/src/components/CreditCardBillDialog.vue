@@ -168,7 +168,7 @@
                 <tr class="border-t-2 border-border font-bold">
                   <td colspan="3" class="py-1.5 pr-2">合计</td>
                   <td class="whitespace-nowrap py-1.5 pr-2 text-right">¥{{ formatCents(billTotal(bill)) }}</td>
-                  <td class="whitespace-nowrap py-1.5 pr-2 text-right">¥{{ formatCents(billTotal(bill)) }}</td>
+                  <td class="whitespace-nowrap py-1.5 pr-2 text-right">¥{{ formatCents(bill.current_repay_cents) }}</td>
                   <td></td>
                 </tr>
               </tfoot>
@@ -267,7 +267,7 @@
               <tr>
                 <td colspan="3" class="bill-print-total-label">合计</td>
                 <td class="col-num">¥{{ formatCents(billTotal(bill)) }}</td>
-                <td class="col-num">¥{{ formatCents(billTotal(bill)) }}</td>
+                <td class="col-num">¥{{ formatCents(bill.current_repay_cents) }}</td>
               </tr>
             </tfoot>
           </table>
@@ -334,13 +334,13 @@ function inRange(date: string): boolean {
   const e = rangeEnd.value
   return (!s || date >= s) && (!e || date <= e)
 }
-/** 当前日期范围内的刷卡行；「本期还款」列在范围内从 0 重新累加，「合计」也按范围。 */
+/** 当前日期范围内的刷卡行；「本期还款」列只累加本期刷卡，合计行另取卡片当前账单还款。 */
 function billRows(bill: CardBill) {
   let run = 0
   return bill.charges
     .filter((c) => inRange(c.date))
     .map((c) => {
-      run += c.amount_cents
+      if (c.bucket === 'current') run += c.amount_cents
       return { ...c, running_cents: run }
     })
 }
