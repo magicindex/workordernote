@@ -1,4 +1,4 @@
-# 工作序记 (WorkOrderNote) 0.56.4
+# 工作序记 (WorkOrderNote) 0.56.5
 
 任务、记事与日历一体的提醒应用。飞牛 NAS 上以 Docker 部署。
 
@@ -8,7 +8,7 @@
 ## 访问
 
 - 201（本机）应用中心版：<http://192.168.3.201:8907/>，容器 `workordernote-store`，镜像
-  `ghcr.io/magicindex/workordernote:0.56.4`，数据 `/vol1/@appdata/com.cyberzero.workordernote/data`
+  `ghcr.io/magicindex/workordernote:0.56.5`，数据 `/vol1/@appdata/com.cyberzero.workordernote/data`
 - 200（远端）应用中心版：<http://192.168.3.200:8907/>，同上镜像与数据路径
 - 旧的 8906 生产容器（`/vol1/1000/Docker/workordernote/docker-compose.yml`）当前未运行；
   实际在用的是应用中心商店版容器，两者共用同一份数据，**不要同时启动**。
@@ -363,6 +363,12 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
   `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
   应用中心桌面打开并绑定飞牛账号。
+- **0.56.5 信用卡账单汇总字段改名，更新 201/200 容器（2026-12-29 01:0x）**：用户 2026-12-29 说「修改完成后部署」。
+  · 源码 `889b0a3`（本地 tag `v0.56.5`）；镜像 `ghcr.io/magicindex/workordernote:0.56.5`（image ID `sha256:a8c5bdd720f653fb3c12ca1fd865d12549a3a7c190eddff1ee0731fa71611a47`，digest `sha256:eca8e49afe1fdbd84d9736e71f44acb431fb76c4b6bb1e77951a716a61912050`）；已推 GHCR 与 Gitea 内网仓库 `0.56.5` + `latest`；商店包 `com.cyberzero.workordernote_0.56.5_amd64.fpk`（sha256 `0a6e8c0d1941d56842558362ef74cd13cb346165364e24a7429bdd9b767f7068`，1,079,005 B）。源码/tag/GitHub·Gitea Release 未推、未上传商店包。
+  · 201：停应用 → 备份 `data.bak-pre0565-20261229-010212.tgz`（15M）→ uninstall → install-fpk 0.56.5 → 停应用 → 恢复 data（817:810）→ start；`/api/version` = 0.56.5 / 889b0a3；数据计数 1 用户 / 2363 提醒 / 709 清单 / 226 完成记录 / 2 养车记录，与备份前一致。
+  · 200：镜像 `docker save` → 上传 → `imageLoad` 预载；FPK 上传 → 停应用 → 备份 `data.bak-pre0565-20261229-010311.zip`（22.9MB）→ uninstall → install-fpk 0.56.5 → 停应用 → 恢复 data → chown 946 → start；`/api/version` = 0.56.5 / 889b0a3；DB 3,235,840 B，2 个账号保留。
+  · 201/200 同步 01:07:57 ok，对端 0.56.5、2 个账号；201 拉取跳过 1247、推送跳过 1593，无新增/覆盖。0.56.5 把信用卡账单汇总字段改为「本期账单 / 下期账单」，0.56.4 的本期还款列与公式保留。
+  · 验证：`npm run build`；`verify-225` 13/13；201/200 容器 healthy。
 - **0.56.4 信用卡账单本期还款列与字段改名，更新 201/200 容器（2026-12-29 00:5x）**：用户 2026-12-29 说「部署」。
   · 源码 `fb282eb`（本地 tag `v0.56.4`）；镜像 `ghcr.io/magicindex/workordernote:0.56.4`（image ID `sha256:e6da27dfa40f7ab68df7e6eddc94782de5370f9edf072e54c07cdab544dd793c`，digest `sha256:10b8b1bc1f628e434f5592ec6e309169f140090e35f30d7e70e7a55098ed4c52`）；已推 GHCR 与 Gitea 内网仓库 `0.56.4` + `latest`；商店包 `com.cyberzero.workordernote_0.56.4_amd64.fpk`（sha256 `d0e01a2b81d007e3e2574d0943e01434d50f551680a8d9e677525963a5bab884`，1,078,637 B）。源码/tag/GitHub·Gitea Release 未推、未上传商店包。
   · 201：停应用 → 备份 `data.bak-pre0564-20261229-004659.tgz`（15M）→ uninstall → install-fpk 0.56.4 → 停应用 → 恢复 data（817:810）→ start；`/api/version` = 0.56.4 / fb282eb；数据计数 1 用户 / 2363 提醒 / 709 清单 / 226 完成记录 / 2 养车记录，与备份前一致。
