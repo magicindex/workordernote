@@ -1,4 +1,4 @@
-# 工作序记 (WorkOrderNote) 0.56.3
+# 工作序记 (WorkOrderNote) 0.56.4
 
 任务、记事与日历一体的提醒应用。飞牛 NAS 上以 Docker 部署。
 
@@ -8,7 +8,7 @@
 ## 访问
 
 - 201（本机）应用中心版：<http://192.168.3.201:8907/>，容器 `workordernote-store`，镜像
-  `ghcr.io/magicindex/workordernote:0.56.3`，数据 `/vol1/@appdata/com.cyberzero.workordernote/data`
+  `ghcr.io/magicindex/workordernote:0.56.4`，数据 `/vol1/@appdata/com.cyberzero.workordernote/data`
 - 200（远端）应用中心版：<http://192.168.3.200:8907/>，同上镜像与数据路径
 - 旧的 8906 生产容器（`/vol1/1000/Docker/workordernote/docker-compose.yml`）当前未运行；
   实际在用的是应用中心商店版容器，两者共用同一份数据，**不要同时启动**。
@@ -363,6 +363,12 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
   `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
   应用中心桌面打开并绑定飞牛账号。
+- **0.56.4 信用卡账单本期还款列与字段改名，更新 201/200 容器（2026-12-29 00:5x）**：用户 2026-12-29 说「部署」。
+  · 源码 `fb282eb`（本地 tag `v0.56.4`）；镜像 `ghcr.io/magicindex/workordernote:0.56.4`（image ID `sha256:e6da27dfa40f7ab68df7e6eddc94782de5370f9edf072e54c07cdab544dd793c`，digest `sha256:10b8b1bc1f628e434f5592ec6e309169f140090e35f30d7e70e7a55098ed4c52`）；已推 GHCR 与 Gitea 内网仓库 `0.56.4` + `latest`；商店包 `com.cyberzero.workordernote_0.56.4_amd64.fpk`（sha256 `d0e01a2b81d007e3e2574d0943e01434d50f551680a8d9e677525963a5bab884`，1,078,637 B）。源码/tag/GitHub·Gitea Release 未推、未上传商店包。
+  · 201：停应用 → 备份 `data.bak-pre0564-20261229-004659.tgz`（15M）→ uninstall → install-fpk 0.56.4 → 停应用 → 恢复 data（817:810）→ start；`/api/version` = 0.56.4 / fb282eb；数据计数 1 用户 / 2363 提醒 / 709 清单 / 226 完成记录 / 2 养车记录，与备份前一致。
+  · 200：镜像 `docker save` → 上传 → `imageLoad` 预载；FPK 上传 → 停应用 → 备份 `data.bak-pre0564-20261229-004808.zip`（22.9MB）→ uninstall → install-fpk 0.56.4 → 停应用 → 恢复 data → chown 946 → start；`/api/version` = 0.56.4 / fb282eb；DB 3,235,840 B，2 个账号保留。
+  · 201/200 同步 00:52:49 ok，对端 0.56.4、2 个账号；201 拉取跳过 1247、推送跳过 1593，无新增/覆盖。0.56.4 含信用卡账单「累计消费 → 本期还款」、每行按本期刷卡累计/合计取当前账单、汇总字段改「本期刷卡账单额 / 下期刷卡账单额」。
+  · 验证：`npm run build`；`verify-225` 13/13；201/200 容器 healthy。
 - **0.56.3 完成时段结束按实际提交时间，更新 201/200 容器（2026-12-27 02:0x）**：用户 2026-12-27 说「部署」。
   · 源码 `14a7e67`（本地 tag `v0.56.3`）；镜像 `ghcr.io/magicindex/workordernote:0.56.3`（image ID `sha256:fb5ea1a322c680544563181b17632483571b2ccdddecd28790fa748579412cb9`，93.9MB）；商店包 `com.cyberzero.workordernote_0.56.3_amd64.fpk`（sha256 `5ba4e5717360eb92d9faf71172d9f1e3a5a7cabe373ad7a0e55ebcbbfb3f220c`，1,079,024 B）。当时未推镜像/源码/tag、未建 Release、未上传商店包。
   · 201：停应用 → 备份 `data.bak-pre0563-20261227-015620.tgz`（15M）→ uninstall → install-fpk 0.56.3 → 停应用 → 恢复 data（817:810）→ start；`/api/version` = 0.56.3 / 14a7e67；数据计数 1 用户 / 2362 提醒 / 709 清单 / 224 完成记录 / 2 养车记录，与备份前一致。
