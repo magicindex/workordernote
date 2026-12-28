@@ -108,10 +108,14 @@ const tableRows = (page, selector) => page.$$eval(selector, (rows) => rows.map((
 
       const headers = await page.$$eval(`[data-card-bill-item="${cardId}"] [data-card-bill-table] thead th`, (els) => els
         .map((th) => (th.textContent || '').trim()).filter(Boolean));
+      const summaryLabels = await page.$$eval(`[data-card-bill-item="${cardId}"] .grid-cols-2 > div`, (els) => els
+        .map((div) => (div.querySelector('p')?.textContent || '').trim()).filter(Boolean));
       const screenRows = await tableRows(page, `[data-card-bill-item="${cardId}"] [data-card-bill-table] tbody tr`);
       const screenFoot = await tableRows(page, `[data-card-bill-item="${cardId}"] [data-card-bill-table] tfoot tr`);
       const printHeaders = await page.$$eval('#print-root .print-bill table thead th', (els) => els
         .map((th) => (th.textContent || '').trim()).filter(Boolean));
+      const printSummaryLabels = await page.$$eval('#print-root .bill-print-stats span', (els) => els
+        .map((span) => (span.textContent || '').trim()).filter(Boolean));
       const printRows = await page.$$eval('#print-root .bill-print-card', (sections) => {
         const out = [];
         for (const section of sections) {
@@ -132,6 +136,13 @@ const tableRows = (page, selector) => page.$$eval(selector, (rows) => rows.map((
         headers.includes('本期还款') && !headers.includes('累计消费'), JSON.stringify(headers));
       check('打印账单明细表头含「本期还款」、不再有「累计消费」',
         printHeaders.includes('本期还款') && !printHeaders.includes('累计消费'), JSON.stringify(printHeaders));
+      check('卡片汇总字段：本期刷卡账单额 / 下期刷卡账单额',
+        summaryLabels.includes('本期刷卡账单额') && summaryLabels.includes('下期刷卡账单额')
+          && !summaryLabels.includes('本期刷卡') && !summaryLabels.includes('下次刷卡'),
+        JSON.stringify(summaryLabels));
+      check('打印卡片汇总也改成：本期刷卡账单额 / 下期刷卡账单额',
+        printSummaryLabels.includes('本期刷卡账单额') && printSummaryLabels.includes('下期刷卡账单额'),
+        JSON.stringify(printSummaryLabels));
       check('每行按本期刷卡累计：本期 123.00；下次行不再增加（仍 123.00）',
         rowCurrent?.[4] === '¥123.00' && rowNext?.[4] === (canMix ? '¥123.00' : '¥323.00'),
         JSON.stringify({ rowCurrent, rowNext, canMix }));
