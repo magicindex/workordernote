@@ -132,7 +132,7 @@
           </div>
         </div>
 
-        <!-- 第二行：缩进的消费明细（财务台账口径：日期 / 摘要 / 账单期 / 消费金额 / 累计消费 + 合计） -->
+        <!-- 第二行：缩进的消费明细（财务台账口径：日期 / 摘要 / 账单期 / 消费金额 / 本期还款 + 合计） -->
         <div class="mt-3 ml-3 sm:ml-4">
           <p class="mb-1 text-[11px] font-bold text-muted-foreground">刷卡明细（{{ billRows(bill).length }} 笔）</p>
           <div class="overflow-x-auto">
@@ -143,7 +143,7 @@
                   <th class="py-1.5 pr-2 text-left font-semibold">摘要</th>
                   <th class="py-1.5 pr-2 text-left font-semibold">账单期</th>
                   <th class="py-1.5 pr-2 text-right font-semibold">消费金额</th>
-                  <th class="py-1.5 pr-2 text-right font-semibold">累计消费</th>
+                  <th class="py-1.5 pr-2 text-right font-semibold">本期还款</th>
                   <th class="w-8 py-1.5"></th>
                 </tr>
               </thead>
@@ -248,7 +248,7 @@
                 <th>摘要</th>
                 <th>账单期</th>
                 <th class="col-num">消费金额</th>
-                <th class="col-num">累计消费</th>
+                <th class="col-num">本期还款</th>
               </tr>
             </thead>
             <tbody>
@@ -279,7 +279,7 @@
 
 <script setup lang="ts">
 // 信用卡「账单」弹窗（用户 2026-12-17）：每张卡一行卡片信息 + 额度/还款汇总，
-// 下面缩进刷卡明细；表格按财务台账口径：日期/摘要/账单期/消费金额/累计消费 + 合计。
+// 下面缩进刷卡明细；表格按财务台账口径：日期/摘要/账单期/消费金额/本期还款 + 合计。
 // 打印（用户 2026-12-18）：可打印全部卡片或单张卡；复用全局 #print-root + .print-doc
 // 机制（style.css 的 @media print 只显示 #print-root），打印版单独排版，白底黑字 A4。
 import { computed, nextTick, ref, watch } from 'vue'
@@ -334,7 +334,7 @@ function inRange(date: string): boolean {
   const e = rangeEnd.value
   return (!s || date >= s) && (!e || date <= e)
 }
-/** 当前日期范围内的刷卡行；「累计消费」在范围内从 0 重新累加，「合计」也按范围。 */
+/** 当前日期范围内的刷卡行；「本期还款」列在范围内从 0 重新累加，「合计」也按范围。 */
 function billRows(bill: CardBill) {
   let run = 0
   return bill.charges
