@@ -74,7 +74,10 @@
         </p>
       </div>
 
-      <p class="mt-3 text-[11px] text-muted-foreground/80">联系作者：<strong class="font-semibold text-foreground">CyberZero</strong></p>
+      <p class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground/80">
+        <span>联系作者：<strong class="font-semibold text-foreground">CyberZero</strong></span>
+        <span>交流邮箱：<a class="font-semibold text-foreground underline-offset-2 hover:text-brand-600 hover:underline" href="mailto:250966578@qq.com">250966578@qq.com</a></span>
+      </p>
     </section>
 
     <!-- 开源与赞赏说明（原项目出处与 MIT 许可是必须保留的） -->
