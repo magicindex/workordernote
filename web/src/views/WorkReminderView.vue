@@ -103,20 +103,7 @@
               <ListIcon :name="authStore.workReminderIcon" :size="18" />
             </span>
             <div class="min-w-0 flex-1">
-              <p class="text-[10px] font-bold tracking-[0.12em] text-muted-foreground">
-                工作安排 · 主任务
-                <span
-                  v-if="task.children.length"
-                  class="ml-1.5 inline-flex rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-bold tracking-normal text-muted-foreground"
-                  data-work-subcount
-                >{{ task.children.length }} 个子任务</span>
-                <span
-                  v-if="task.effective_completed"
-                  class="ml-1.5 inline-flex rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-bold tracking-normal text-muted-foreground"
-                  data-work-ended-label
-                >{{ task.waiting_next_cycle && task.next_cycle_at ? ('等待下次循环 · ' + formatDue(task.next_cycle_at)) : '已结束' }}</span>
-              </p>
-              <div class="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <h2
                   class="break-words text-sm font-extrabold leading-5"
                   :class="task.effective_completed ? 'text-muted-foreground' : 'text-foreground'"
@@ -129,6 +116,15 @@
                   data-work-notes
                 >{{ task.notes }}</p>
               </div>
+              <p class="mt-0.5 text-[10px] font-bold tracking-[0.12em] text-muted-foreground" data-work-meta>
+                工作安排 · 主任务
+                <span v-if="task.children.length" class="ml-1.5" data-work-subcount>· {{ task.children.length }} 个子任务</span>
+                <span
+                  v-if="task.effective_completed"
+                  class="ml-1.5"
+                  data-work-ended-label
+                >· {{ task.waiting_next_cycle && task.next_cycle_at ? ('等待下次循环 · ' + formatDue(task.next_cycle_at)) : '已结束' }}</span>
+              </p>
             </div>
             <div class="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
               <span v-if="task.children.length" class="work-pct" :class="{ 'work-pct-ended': task.effective_completed }" data-work-main-progress>{{ task.effective_progress }}%</span>
@@ -249,8 +245,7 @@
                   </svg>
                 </button>
                 <div class="min-w-0 flex-1">
-                  <p class="text-[10px] font-bold tracking-[0.12em] text-muted-foreground">工作安排 · 子任务</p>
-                  <div class="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                  <div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                     <p
                       class="break-words text-[13px] font-bold leading-5 text-foreground"
                       :class="{ 'text-muted-foreground line-through': child.effective_completed }"
@@ -258,6 +253,7 @@
                     >{{ child.title }}</p>
                     <p v-if="child.notes" class="min-w-0 flex-1 whitespace-pre-line break-words text-[11px] leading-4" :class="child.effective_completed ? 'text-muted-foreground/70' : 'text-muted-foreground'" data-work-notes>{{ child.notes }}</p>
                   </div>
+                  <p class="mt-0.5 text-[10px] font-bold tracking-[0.12em] text-muted-foreground" data-work-meta>工作安排 · 子任务</p>
                 </div>
                 <div class="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
                   <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(child), 'work-chip-ended': child.effective_completed }" data-work-due @click="openEdit(child)">
