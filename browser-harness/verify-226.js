@@ -195,6 +195,13 @@ const clickEl = (page, selector) => page.evaluate((selector) => {
         .find((el) => (el.querySelector('[data-work-title]')?.textContent || '').trim() === title);
       return !!card && card.getAttribute('data-work-waiting') === 'true';
     }, 12000, SUB_TITLE);
+    check('重复子任务行显示「等待下次循环」且完成勾选锁定', await page.evaluate((title) => {
+      const card = [...document.querySelectorAll('[data-work-task="subtask"]')]
+        .find((el) => (el.querySelector('[data-work-title]')?.textContent || '').trim() === title);
+      if (!card) return false;
+      const toggle = card.querySelector('[data-work-toggle]');
+      return !!card.querySelector('[data-work-waiting-label]') && !!toggle && toggle.disabled === true;
+    }, SUB_TITLE));
     const treeRolled = await api(page, '/api/reminder/work/tasks');
     const subRolled = (treeRolled.body?.data?.tasks || [])
       .flatMap((t) => t.children || []).find((t) => t.title === SUB_TITLE);

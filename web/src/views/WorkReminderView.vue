@@ -244,6 +244,7 @@
                   </button>
                   <span v-if="child.repeat_rule !== 'none'" class="work-chip" data-work-repeat>{{ repeatLabel(child.repeat_rule) }}</span>
                   <span v-if="child.repeat_notify_minutes > 0" class="work-chip" data-work-repeat-notify>{{ notifyIntervalLabel(child.repeat_notify_minutes) }}</span>
+                  <span v-if="child.waiting_next_cycle" class="work-chip work-chip-ended" data-work-waiting-label>等待下次循环</span>
                   <button type="button" class="work-pct" :class="{ 'work-pct-ended': child.effective_completed }" data-work-progress @click="openEdit(child)">{{ child.effective_progress }}%</button>
                   <button type="button" class="work-action" data-work-edit @click="openEdit(child)">设置</button>
                   <button type="button" class="work-action hover:!text-rose-500" data-work-delete @click="askDelete(child)">删除</button>
