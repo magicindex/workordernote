@@ -130,11 +130,16 @@ type WorkStatsDTO struct {
 // WorkTaskDTO 是工作提醒的一条主任务/子任务。EffectiveProgress 是有子任务时
 // 按子任务平均得出的进度；EffectiveCompleted 同理。
 type WorkTaskDTO struct {
-	ID                  uint       `json:"id"`
-	ParentID            uint       `json:"parent_id"`
-	Title               string     `json:"title"`
-	Notes               string     `json:"notes"`
-	DueAt               *time.Time `json:"due_at"`
+	ID       uint       `json:"id"`
+	ParentID uint       `json:"parent_id"`
+	Title    string     `json:"title"`
+	Notes    string     `json:"notes"`
+	DueAt    *time.Time `json:"due_at"`
+	// StartAt/EndAt 是主任务的时间段（只有主任务有；子任务仍用 DueAt 单个时间）。
+	// 主任务有子任务时，子任务的提醒时间被限制在这个时间段内。存储时按本地日
+	// 00:00 / 23:59:59 归一化，前端仍按日期显示和选择。
+	StartAt             *time.Time `json:"start_at"`
+	EndAt               *time.Time `json:"end_at"`
 	RepeatRule          string     `json:"repeat_rule"`
 	RepeatNotifyMinutes int        `json:"repeat_notify_minutes"`
 	Progress            int        `json:"progress"`
@@ -155,6 +160,8 @@ type workTaskInput struct {
 	Notes               string     `json:"notes"`
 	ParentID            uint       `json:"parent_id"`
 	DueAt               *time.Time `json:"due_at"`
+	StartAt             *time.Time `json:"start_at"`
+	EndAt               *time.Time `json:"end_at"`
 	RepeatRule          string     `json:"repeat_rule"`
 	RepeatNotifyMinutes int        `json:"repeat_notify_minutes"`
 	Progress            *int       `json:"progress"`
@@ -202,6 +209,38 @@ func normalizeWorkSchedule(in *workTaskInput) error {
 	if in.DueAt == nil {
 		in.RepeatRule = "none"
 		in.RepeatNotifyMinutes = 0
+	}
+	return nil
+}
+
+// normalizeWorkRange 校验/归一化主任务时间段。按天使用：开始取本地 00:00，
+// 结束取本地 23:59:59；子任务可以在时间段内的任意时间。
+func normalizeWorkRange(startAt, endAt *time.Time) (*time.Time, *time.Time, error) {
+	if startAt == nil && endAt == nil {
+		return nil, nil, nil
+	}
+	if startAt == nil || endAt == nil {
+		return nil, nil, errors.New("请同时设置主任务时间段的开始和结束日期")
+	}
+	loc := shanghai()
+	startLocal := startAt.In(loc)
+	endLocal := endAt.In(loc)
+	start := time.Date(startLocal.Year(), startLocal.Month(), startLocal.Day(), 0, 0, 0, 0, loc)
+	end := time.Date(endLocal.Year(), endLocal.Month(), endLocal.Day(), 23, 59, 59, 0, loc)
+	if !end.After(start) {
+		return nil, nil, errors.New("主任务时间段的结束日期不能早于开始日期")
+	}
+	return &start, &end, nil
+}
+
+// validateWorkChildDue 校验子任务提醒时间是否落在主任务时间段内。
+// 时间段未设置，或子任务没有提醒时间时，不限制。
+func validateWorkChildDue(parent Reminder, due *time.Time) error {
+	if due == nil || parent.StartAt == nil || parent.EndAt == nil {
+		return nil
+	}
+	if due.Before(*parent.StartAt) || due.After(*parent.EndAt) {
+		return errors.New("子任务提醒时间必须在主任务时间段内")
 	}
 	return nil
 }
@@ -354,6 +393,16 @@ func createWorkTask(db *gorm.DB, userID uint, in workTaskInput) (WorkTaskDTO, er
 	if err := normalizeWorkSchedule(&in); err != nil {
 		return WorkTaskDTO{}, err
 	}
+	if in.ParentID == 0 {
+		start, end, err := normalizeWorkRange(in.StartAt, in.EndAt)
+		if err != nil {
+			return WorkTaskDTO{}, err
+		}
+		in.StartAt, in.EndAt = start, end
+	} else {
+		// 时间段只属于主任务；子任务自己的时间只走 DueAt。
+		in.StartAt, in.EndAt = nil, nil
+	}
 	progress := 0
 	if in.Progress != nil {
 		progress = clampWorkProgress(*in.Progress)
@@ -370,6 +419,9 @@ func createWorkTask(db *gorm.DB, userID uint, in workTaskInput) (WorkTaskDTO, er
 			if err != nil {
 				return err
 			}
+			if err := validateWorkChildDue(parent, in.DueAt); err != nil {
+				return err
+			}
 		}
 		var maxPos int
 		if err := tx.Model(&Reminder{}).
@@ -381,7 +433,7 @@ func createWorkTask(db *gorm.DB, userID uint, in workTaskInput) (WorkTaskDTO, er
 		row := Reminder{
 			UserID: userID, ListID: bucket.ID, Kind: KindWork,
 			ParentID: in.ParentID, Progress: progress, Title: in.Title, Notes: in.Notes,
-			DueAt: in.DueAt, RepeatRule: in.RepeatRule, Calendar: "solar",
+			DueAt: in.DueAt, StartAt: in.StartAt, EndAt: in.EndAt, RepeatRule: in.RepeatRule, Calendar: "solar",
 			RepeatNotifyMinutes: in.RepeatNotifyMinutes, Version: 1, Position: maxPos + 1,
 		}
 		if progress >= maxWorkProgress {
@@ -446,13 +498,40 @@ func updateWorkTask(db *gorm.DB, userID, id uint, in workTaskInput) (WorkTaskDTO
 		}
 		existing.Title = in.Title
 		existing.Notes = in.Notes
-		if hasChildren {
+		if existing.ParentID == 0 {
+			start, end, err := normalizeWorkRange(in.StartAt, in.EndAt)
+			if err != nil {
+				return err
+			}
+			existing.StartAt = start
+			existing.EndAt = end
+		} else {
+			// 子任务没有自己的时间段；时间段只用来约束子任务的 DueAt。
+			existing.StartAt = nil
+			existing.EndAt = nil
+			parent, err := loadWorkParent(tx, userID, existing.ParentID)
+			if err != nil {
+				return err
+			}
+			if err := normalizeWorkSchedule(&in); err != nil {
+				return err
+			}
+			if err := validateWorkChildDue(parent, in.DueAt); err != nil {
+				return err
+			}
+			existing.DueAt = in.DueAt
+			existing.RepeatRule = in.RepeatRule
+			existing.RepeatNotifyMinutes = in.RepeatNotifyMinutes
+			existing.Calendar = "solar"
+			existing.SnoozedUntil = nil
+		}
+		if existing.ParentID == 0 && hasChildren {
 			existing.DueAt = nil
 			existing.RepeatRule = "none"
 			existing.RepeatNotifyMinutes = 0
 			existing.Calendar = "solar"
 			existing.SnoozedUntil = nil
-		} else {
+		} else if existing.ParentID == 0 && !hasChildren {
 			if err := normalizeWorkSchedule(&in); err != nil {
 				return err
 			}
@@ -635,7 +714,8 @@ func workTaskDTOFromRow(r Reminder, children []Reminder, waiting map[uint]bool) 
 	isWaiting := waiting[r.ID]
 	dto := WorkTaskDTO{
 		ID: r.ID, ParentID: r.ParentID, Title: r.Title, Notes: r.Notes,
-		DueAt: r.DueAt, RepeatRule: r.RepeatRule, RepeatNotifyMinutes: r.RepeatNotifyMinutes,
+		DueAt: r.DueAt, StartAt: r.StartAt, EndAt: r.EndAt,
+		RepeatRule: r.RepeatRule, RepeatNotifyMinutes: r.RepeatNotifyMinutes,
 		Progress: r.Progress, EffectiveProgress: workTaskProgressValue(r),
 		CompletedAt: r.CompletedAt, EffectiveCompleted: r.CompletedAt != nil || isWaiting,
 		WaitingNextCycle: isWaiting, Position: r.Position, Version: r.Version,

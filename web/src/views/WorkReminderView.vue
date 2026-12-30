@@ -137,6 +137,24 @@
             </div>
           </div>
 
+          <!-- 主任务时间段：有子任务时显示，子任务时间只能在时间段内选择 -->
+          <div
+            v-if="task.children.length"
+            class="mx-3 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-2 sm:mx-4 sm:mb-4"
+            data-work-main-range
+          >
+            <span class="work-field-label">主任务时间段</span>
+            <button
+              v-if="task.start_at && task.end_at"
+              type="button"
+              class="work-chip"
+              data-work-range-label
+              @click="openEdit(task)"
+            >{{ formatDateRange(task.start_at, task.end_at) }}</button>
+            <span v-else class="text-[11px] text-muted-foreground" data-work-range-empty>未设置（子任务时间不受限制）</span>
+            <button type="button" class="work-action ml-auto" data-work-range-edit @click="openEdit(task)">修改时间</button>
+          </div>
+
           <!-- 单主任务：提醒时间/重复周期/进度都设在主任务自己身上 -->
           <div
             v-if="!task.children.length"
@@ -158,7 +176,7 @@
             <button
               type="button"
               class="work-chip"
-              :class="task.waiting_next_cycle ? 'work-chip-ended' : (task.effective_completed ? 'work-chip-done' : '')"
+              :class="task.effective_completed ? 'work-chip-ended' : ''"
               :disabled="task.waiting_next_cycle"
               :title="task.waiting_next_cycle ? '本轮已完成，等待下次循环' : ''"
               data-work-toggle
@@ -286,13 +304,42 @@
           ></textarea>
         </label>
 
-        <div
-          v-if="formHasChildren"
-          class="rounded-xl border border-border/60 bg-muted/50 px-3 py-2.5 text-[11px] leading-5 text-muted-foreground"
-          data-work-children-hint
-        >
-          主任务下已有子任务，提醒时间、重复周期与完成进度由各子任务单独设置；主任务进度自动按子任务计算。
-        </div>
+        <template v-if="formHasChildren">
+          <div
+            class="rounded-xl border border-border/60 bg-muted/50 px-3 py-2.5 text-[11px] leading-5 text-muted-foreground"
+            data-work-children-hint
+          >
+            主任务下已有子任务，提醒时间、重复周期与完成进度由各子任务单独设置；主任务进度自动按子任务计算。
+          </div>
+          <div class="rounded-xl border border-border/60 bg-muted/50 px-3 py-2.5" data-work-main-range-form>
+            <span class="work-field-label">主任务时间段</span>
+            <div class="mt-1.5 grid gap-2 sm:grid-cols-2">
+              <label class="block">
+                <span class="work-field-label">开始日期</span>
+                <input
+                  v-model="form.rangeStart"
+                  type="date"
+                  class="input-field mt-1.5"
+                  :max="form.rangeEnd || undefined"
+                  data-work-main-range-start
+                />
+              </label>
+              <label class="block">
+                <span class="work-field-label">结束日期</span>
+                <input
+                  v-model="form.rangeEnd"
+                  type="date"
+                  class="input-field mt-1.5"
+                  :min="form.rangeStart || undefined"
+                  data-work-main-range-end
+                />
+              </label>
+            </div>
+            <p class="mt-1.5 text-[10px] leading-4 text-muted-foreground">
+              子任务的提醒时间只能在主任务时间段内选择；不设置时子任务时间不受限制。时间段留空即取消限制。
+            </p>
+          </div>
+        </template>
         <template v-else>
           <div class="grid gap-3 sm:grid-cols-2">
             <div>
@@ -302,12 +349,19 @@
                   v-model="form.dueLocal"
                   type="datetime-local"
                   class="input-field min-w-0 flex-1 !py-1.5 text-[13px]"
+                  :min="formParentRangeStart ? toLocalInput(formParentRangeStart) : undefined"
+                  :max="formParentRangeEnd ? toLocalInput(formParentRangeEnd) : undefined"
                   data-work-due-input
                 />
                 <button v-if="form.dueLocal" type="button" class="btn-secondary !h-9 shrink-0 !px-3 text-xs" data-work-due-clear @click="form.dueLocal = ''">
                   清除
                 </button>
               </div>
+              <p
+                v-if="form.parentId > 0 && formParentRangeStart && formParentRangeEnd"
+                class="mt-1 text-[10px] leading-4 text-muted-foreground"
+                data-work-parent-range-hint
+              >主任务时间段：{{ formatDateRange(formParentRangeStart, formParentRangeEnd) }}；子任务提醒时间只能在此范围内选择，未填时默认当前时间。</p>
             </div>
             <label class="block">
               <span class="work-field-label">重复周期</span>
@@ -446,12 +500,17 @@ const form = reactive({
   dueLocal: '',
   repeat_rule: 'none',
   repeat_notify_minutes: 0,
+  rangeStart: '',
+  rangeEnd: '',
   progress: 0,
   originalProgress: 0,
   version: 0,
 })
 const formHasChildren = ref(false)
 const formKind = ref<'main' | 'sub' | 'edit'>('main')
+// 子任务表单里所属主任务的时间段（ISO），用于限制 dueLocal 的可选范围。
+const formParentRangeStart = ref('')
+const formParentRangeEnd = ref('')
 
 const formTitle = computed(() => {
   if (form.id) return form.parentId === 0 ? '编辑主任务' : '编辑子任务'
@@ -490,6 +549,48 @@ function toLocalInput(value: string | null | undefined) {
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return ''
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function toDateInput(value: string | null | undefined) {
+  if (!value) return ''
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+function formatDateSpan(value: string | null | undefined) {
+  if (!value) return ''
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  const now = new Date()
+  const base = `${d.getMonth() + 1}月${d.getDate()}日`
+  return d.getFullYear() === now.getFullYear() ? base : `${d.getFullYear()}年${base}`
+}
+
+function formatDateRange(start: string | null | undefined, end: string | null | undefined) {
+  const a = formatDateSpan(start)
+  const b = formatDateSpan(end)
+  if (!a || !b) return ''
+  return `${a} – ${b}`
+}
+
+function clampDueLocalToRange(value: string, startIso: string, endIso: string) {
+  if (!value) return value
+  const t = new Date(value).getTime()
+  const start = new Date(startIso).getTime()
+  const end = new Date(endIso).getTime()
+  if (Number.isNaN(t)) return value
+  if (t < start) return toLocalInput(startIso)
+  if (t > end) return toLocalInput(endIso)
+  return value
+}
+
+function defaultDueLocalInRange(startIso: string, endIso: string) {
+  const now = Date.now()
+  const start = new Date(startIso).getTime()
+  const end = new Date(endIso).getTime()
+  const clamped = Math.min(Math.max(now, start), end)
+  return toLocalInput(new Date(clamped).toISOString())
 }
 
 function repeatLabel(rule: string) {
@@ -628,12 +729,16 @@ function resetForm() {
   form.dueLocal = ''
   form.repeat_rule = 'none'
   form.repeat_notify_minutes = 0
+  form.rangeStart = ''
+  form.rangeEnd = ''
   form.progress = 0
   form.originalProgress = 0
   form.version = 0
   formHasChildren.value = false
   formWaiting.value = false
   formNextCycleAt.value = ''
+  formParentRangeStart.value = ''
+  formParentRangeEnd.value = ''
 }
 
 function openCreateMain() {
@@ -646,6 +751,12 @@ function openCreateSub(parent: WorkTask) {
   resetForm()
   formKind.value = 'sub'
   form.parentId = parent.id
+  if (parent.start_at && parent.end_at) {
+    formParentRangeStart.value = parent.start_at
+    formParentRangeEnd.value = parent.end_at
+    // 「子任务同步显示当前时间」：新增时默认填当前时间，并收进主任务时间段内。
+    form.dueLocal = defaultDueLocalInRange(parent.start_at, parent.end_at)
+  }
   formOpen.value = true
 }
 
@@ -665,6 +776,20 @@ function openEdit(task: WorkTask) {
   formHasChildren.value = task.parent_id === 0 && task.children.length > 0
   formWaiting.value = task.waiting_next_cycle
   formNextCycleAt.value = task.next_cycle_at || ''
+  if (task.parent_id === 0) {
+    form.rangeStart = toDateInput(task.start_at)
+    form.rangeEnd = toDateInput(task.end_at)
+  } else {
+    const parent = findTask(task.parent_id)
+    if (parent?.start_at && parent.end_at) {
+      formParentRangeStart.value = parent.start_at
+      formParentRangeEnd.value = parent.end_at
+      // 既有子任务若因主任务时间段变更而落在范围外，打开编辑时先收进最近边界。
+      form.dueLocal = form.dueLocal
+        ? clampDueLocalToRange(form.dueLocal, parent.start_at, parent.end_at)
+        : defaultDueLocalInRange(parent.start_at, parent.end_at)
+    }
+  }
   formOpen.value = true
 }
 
@@ -818,11 +943,40 @@ async function saveForm() {
   saving.value = true
   formError.value = ''
   try {
+    const isMain = form.parentId === 0
     const hasDue = !!form.dueLocal && !formHasChildren.value
+    // 主任务时间段：开始/结束日期要么都填，要么都空；按本地 00:00 / 23:59:59 发。
+    if (isMain && (!!form.rangeStart !== !!form.rangeEnd)) {
+      formError.value = '请同时填写主任务时间段的开始和结束日期'
+      return
+    }
+    let startAt: string | null = null
+    let endAt: string | null = null
+    if (isMain && form.rangeStart && form.rangeEnd) {
+      const start = new Date(`${form.rangeStart}T00:00:00`)
+      const end = new Date(`${form.rangeEnd}T23:59:59`)
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+        formError.value = '主任务时间段的结束日期不能早于开始日期'
+        return
+      }
+      startAt = start.toISOString()
+      endAt = end.toISOString()
+    }
+    if (!isMain && hasDue && formParentRangeStart.value && formParentRangeEnd.value) {
+      const due = new Date(form.dueLocal).getTime()
+      const rangeStart = new Date(formParentRangeStart.value).getTime()
+      const rangeEnd = new Date(formParentRangeEnd.value).getTime()
+      if (due < rangeStart || due > rangeEnd) {
+        formError.value = '子任务提醒时间必须在主任务时间段内'
+        return
+      }
+    }
     const payload = {
       title,
       notes: form.notes,
       due_at: hasDue ? new Date(form.dueLocal).toISOString() : null,
+      start_at: isMain ? startAt : null,
+      end_at: isMain ? endAt : null,
       repeat_rule: hasDue ? form.repeat_rule : 'none',
       repeat_notify_minutes: hasDue ? form.repeat_notify_minutes : 0,
       version: form.version,
@@ -983,6 +1137,8 @@ onBeforeUnmount(() => {
 .work-main-ended {
   background-color: rgb(var(--color-muted) / 0.5) !important;
   border-color: rgb(var(--color-border) / 0.7) !important;
+  /* 全部颜色灰化：连子任务的完成勾选、按钮、徽标一起变灰（仍可编辑）。 */
+  filter: grayscale(1);
 }
 .work-children-ended {
   border-left-color: rgb(var(--color-muted-foreground) / 0.25) !important;
@@ -1009,7 +1165,7 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 .work-check-waiting {
-  @apply cursor-default opacity-60;
+  @apply cursor-default border-muted-foreground/40 bg-muted-foreground/40 text-white opacity-100;
 }
 .work-check {
   @apply mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-transparent transition;

@@ -438,3 +438,74 @@ func TestWorkRepeatingChildKeepsParentEndedUntilNextCycle(t *testing.T) {
 		t.Fatalf("主任务和两个子任务都应算完成，stats=%+v", stats)
 	}
 }
+
+func TestWorkMainRangeConstrainsChildDue(t *testing.T) {
+	cleanup := testDB(t)
+	defer cleanup()
+
+	const userID = 56
+	loc := shanghai()
+	start := time.Date(2026, 12, 1, 9, 30, 0, 0, loc)
+	end := time.Date(2026, 12, 30, 18, 0, 0, 0, loc)
+	main, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "年度计划", StartAt: &start, EndAt: &end,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dto, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStart := time.Date(2026, 12, 1, 0, 0, 0, 0, loc)
+	wantEnd := time.Date(2026, 12, 30, 23, 59, 59, 0, loc)
+	if dto.StartAt == nil || dto.EndAt == nil || !dto.StartAt.Equal(wantStart) || !dto.EndAt.Equal(wantEnd) {
+		t.Fatalf("主任务时间段应按本地日归一化: start=%v end=%v", dto.StartAt, dto.EndAt)
+	}
+
+	before := time.Date(2026, 11, 30, 12, 0, 0, 0, loc)
+	if _, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "太早", ParentID: main.ID, DueAt: &before,
+	}); err == nil {
+		t.Fatal("子任务提醒时间早于主任务时间段时应拒绝")
+	}
+	after := time.Date(2026, 12, 31, 0, 1, 0, 0, loc)
+	if _, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "太晚", ParentID: main.ID, DueAt: &after,
+	}); err == nil {
+		t.Fatal("子任务提醒时间晚于主任务时间段时应拒绝")
+	}
+	inside := time.Date(2026, 12, 15, 9, 0, 0, 0, loc)
+	child, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "在范围内", ParentID: main.ID, DueAt: &inside,
+	})
+	if err != nil {
+		t.Fatalf("时间段内的子任务应可创建: %v", err)
+	}
+	if _, err := updateWorkTask(appDB, userID, child.ID, workTaskInput{
+		Title: child.Title, DueAt: &after, RepeatRule: "none",
+	}); err == nil {
+		t.Fatal("已有子任务改到主任务时间段外应拒绝")
+	}
+	// 子任务没有提醒时间时不受时间段约束。
+	if _, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "暂不设时间", ParentID: main.ID,
+	}); err != nil {
+		t.Fatalf("不设提醒时间的子任务应可创建: %v", err)
+	}
+
+	// 只填开始/结束其中一个应拒绝；结束早于开始应拒绝。
+	onlyStart := start
+	if _, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "只有开始", StartAt: &onlyStart,
+	}); err == nil {
+		t.Fatal("只填时间段开始日期应拒绝")
+	}
+	badStart := time.Date(2026, 12, 30, 0, 0, 0, 0, loc)
+	badEnd := time.Date(2026, 12, 1, 0, 0, 0, 0, loc)
+	if _, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "结束早于开始", StartAt: &badStart, EndAt: &badEnd,
+	}); err == nil {
+		t.Fatal("结束日期早于开始日期应拒绝")
+	}
+}

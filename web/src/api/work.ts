@@ -7,6 +7,9 @@ export interface WorkTask {
   title: string
   notes: string
   due_at: string | null
+  /** 主任务时间段（只有主任务有；子任务仍用 due_at） */
+  start_at: string | null
+  end_at: string | null
   repeat_rule: string
   repeat_notify_minutes: number
   /** 自己保存的进度（0–100）；主任务有子任务时由子任务平均得出 */
