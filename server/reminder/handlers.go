@@ -58,6 +58,13 @@ func setupAuthRoutes(api *gin.RouterGroup, db *gorm.DB) {
 	// 撤销一次「重复提醒」的完成（已完成页的「撤销」按钮）：删历史 + due_at 退回那次排期。
 	group.POST("/completions/:id/retract", handleRetractCompletion(db))
 	group.POST("/items/:id/snooze", handleSnoozeReminder(db))
+	// 「工作提醒」固定页面（主任务 / 子任务、提醒时间、完成进度、重复周期）：
+	// 数据仍是 kind=work 的提醒，读写按 user_id 隔离。
+	group.GET("/work/tasks", handleListWorkTasks(db))
+	group.POST("/work/tasks", handleCreateWorkTask(db))
+	group.PATCH("/work/tasks/:id", handleUpdateWorkTask(db))
+	group.POST("/work/tasks/:id/progress", handleSetWorkProgress(db))
+	group.DELETE("/work/tasks/:id", handleDeleteWorkTask(db))
 	// 垃圾箱：软删除的提醒集中在这里，可恢复；「全部」等列表默认不含它们。
 	group.GET("/trash", handleListTrash(db))
 	group.POST("/trash/:id/restore", handleRestoreTrash(db))
@@ -229,6 +236,11 @@ func handleListLists(db *gorm.DB) gin.HandlerFunc {
 				continue
 			}
 			if l.Template == listTemplateCeremony && !ceremonyOn {
+				continue
+			}
+			// 「工作提醒」固定页面不走普通清单列表：它的入口在系统清单里，
+			// 数据由 /work/tasks 单独返回，不让它出现在清单筛选/新建下拉里。
+			if l.Template == listTemplateWork {
 				continue
 			}
 			kept = append(kept, l)
@@ -581,7 +593,7 @@ func handleItemMonths(db *gorm.DB) gin.HandlerFunc {
 		effective := "COALESCE(due_at, completed_at, created_at)"
 		var oldest, newest Reminder
 		if err := db.Select("due_at, completed_at, created_at").
-			Where("user_id = ? AND deleted_at IS NULL", userID).
+			Where("user_id = ? AND deleted_at IS NULL AND kind <> ?", userID, KindWork).
 			Order(tsUTC(effective) + " ASC").First(&oldest).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				response.Success(c, gin.H{"first": "", "last": ""})
@@ -591,7 +603,7 @@ func handleItemMonths(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		if err := db.Select("due_at, completed_at, created_at").
-			Where("user_id = ? AND deleted_at IS NULL", userID).
+			Where("user_id = ? AND deleted_at IS NULL AND kind <> ?", userID, KindWork).
 			Order(tsUTC(effective) + " DESC").First(&newest).Error; err != nil {
 			response.ErrorInternal(c, "读取月份范围失败")
 			return
@@ -638,6 +650,12 @@ func handleCreateReminder(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, "提醒参数无效")
 			return
 		}
+		// 工作提醒只能从「工作提醒」页面创建：它需要父子关系与进度字段，
+		// 走普通新建接口会变成一条没有归属的工作项。
+		if in.Kind == KindWork {
+			response.ErrorBadRequest(c, "请在「工作提醒」页面新建主任务或子任务")
+			return
+		}
 		item, err := createReminder(db, currentUserID(c), in)
 		if err != nil {
 			writeServiceError(c, err)
@@ -675,11 +693,25 @@ func handleDeleteReminder(db *gorm.DB) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		if err := deleteReminder(db, currentUserID(c), id); err != nil {
+		userID := currentUserID(c)
+		// 工作提醒走自己的工作接口时需要连带子任务一起删；普通删除入口也保持同一口径，
+		// 避免从旧界面删掉主任务后子任务成了没有主任务的孤儿。
+		var work Reminder
+		if err := db.Where("id = ? AND user_id = ? AND kind = ? AND deleted_at IS NULL", id, userID, KindWork).
+			First(&work).Error; err == nil {
+			if err := deleteWorkTask(db, userID, id); err != nil {
+				writeServiceError(c, err)
+				return
+			}
+			publishDataChanged(userID, "reminder", "deleted", id, originClientID(c))
+			response.Success(c, gin.H{"deleted": true})
+			return
+		}
+		if err := deleteReminder(db, userID, id); err != nil {
 			writeServiceError(c, err)
 			return
 		}
-		publishDataChanged(currentUserID(c), "reminder", "deleted", id, originClientID(c))
+		publishDataChanged(userID, "reminder", "deleted", id, originClientID(c))
 		response.Success(c, gin.H{"deleted": true})
 	}
 }
@@ -1106,7 +1138,8 @@ func handleSummary(db *gorm.DB) gin.HandlerFunc {
 		hiddenCards := hiddenFeatureListIDs(db, userID)
 		completedExpr := `COALESCE(SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END), 0)
 					+ (SELECT COUNT(*) FROM completions WHERE user_id = ? AND deleted_at IS NULL
-						AND EXISTS (SELECT 1 FROM reminders r WHERE r.id = completions.reminder_id AND r.deleted_at IS NULL))`
+						AND EXISTS (SELECT 1 FROM reminders r WHERE r.id = completions.reminder_id AND r.deleted_at IS NULL)
+						AND reminder_id NOT IN (SELECT id FROM reminders WHERE kind = 'work'))`
 		// 参数顺序必须与 SQL 里的占位符顺序一致：today → completed 子查询 → overdue。
 		// 口径：待办 = 排期时间 < 今天起第 7 天 24 点（含逾期），逾期 = 排期时间 < 现在。
 		// 时间比较一律走 tsUTC() 归一化（SQLite 里时间是带偏移的文本，直接比会按
@@ -1121,14 +1154,15 @@ func handleSummary(db *gorm.DB) gin.HandlerFunc {
 			completedExpr = `COALESCE(SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END), 0)
 					+ (SELECT COUNT(*) FROM completions WHERE user_id = ? AND deleted_at IS NULL
 						AND EXISTS (SELECT 1 FROM reminders r WHERE r.id = completions.reminder_id AND r.deleted_at IS NULL)
-						AND reminder_id NOT IN (SELECT id FROM reminders WHERE list_id IN ?))`
+						AND reminder_id NOT IN (SELECT id FROM reminders WHERE list_id IN ?)
+						AND reminder_id NOT IN (SELECT id FROM reminders WHERE kind = 'work'))`
 			selectArgs = append(selectArgs, hiddenCards)
 		}
 		// 「提醒@他」里**别人提醒我、我还没做完**的条数（用户 2026-10-13：「提醒消息
 		// 归到智能清单显示统计中」）。并成同一条聚合语句里的子查询，不额外发一条
 		// COUNT —— /summary 的查询条数有测试盯着（performance_test.go，稳定态 2 条）。
 		nudgeExpr := `(SELECT COUNT(*) FROM nudges WHERE to_user_id = ? AND done_at IS NULL AND deleted_at IS NULL) AS nudge_pending`
-		trashExpr := `(SELECT COUNT(*) FROM reminders WHERE user_id = ? AND deleted_at IS NOT NULL AND purged_at IS NULL) AS trash`
+		trashExpr := `(SELECT COUNT(*) FROM reminders WHERE user_id = ? AND deleted_at IS NOT NULL AND purged_at IS NULL AND kind <> 'work') AS trash`
 		selectArgs = append(selectArgs, userID, sqlTimeArg(overdueBefore), userID)
 		// 口径与列表一致：用「排期时间」COALESCE(end_at, start_at, due_at) ——
 		// **不看 snoozed_until**（用户 2026-10-14：稍后提醒只延迟提醒时间，不改到期时间）。
@@ -1152,7 +1186,7 @@ func handleSummary(db *gorm.DB) gin.HandlerFunc {
 				`+nudgeExpr+`,
 				`+overdueExpr+`,
 				`+trashExpr, selectArgs...).
-			Where("user_id = ? AND deleted_at IS NULL", userID)
+			Where("user_id = ? AND deleted_at IS NULL AND kind <> ?", userID, KindWork)
 		q = excludeHiddenCardReminders(q, hiddenCards)
 		if err := q.Scan(&counts).Error; err != nil {
 			response.ErrorInternal(c, "统计提醒失败")

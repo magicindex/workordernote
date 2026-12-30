@@ -1,0 +1,277 @@
+package reminder
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+func TestWorkTaskHierarchyAndProgress(t *testing.T) {
+	cleanup := testDB(t)
+	defer cleanup()
+
+	const userID = 51
+	due := time.Now().Add(2 * time.Hour).Truncate(time.Second)
+
+	main, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "年度检修计划", DueAt: &due, RepeatRule: "weekly", RepeatNotifyMinutes: 30,
+	})
+	if err != nil {
+		t.Fatalf("create main task: %v", err)
+	}
+	if main.ID == 0 || main.ParentID != 0 || main.DueAt == nil || main.RepeatRule != "weekly" {
+		t.Fatalf("unexpected main task: %+v", main)
+	}
+	var mainJobs int64
+	if err := appDB.Model(&DeliveryJob{}).Where("reminder_id = ? AND status = ?", main.ID, "pending").Count(&mainJobs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if mainJobs == 0 {
+		t.Fatal("单主任务应给自己排提醒")
+	}
+
+	child, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "联系市公司审批", ParentID: main.ID, DueAt: &due, RepeatRule: "none",
+	})
+	if err != nil {
+		t.Fatalf("create subtask: %v", err)
+	}
+	if child.ParentID != main.ID {
+		t.Fatalf("subtask parent = %d, want %d", child.ParentID, main.ID)
+	}
+	var mainRow Reminder
+	if err := appDB.First(&mainRow, main.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if mainRow.DueAt != nil || mainRow.RepeatRule != "none" || mainRow.RepeatNotifyMinutes != 0 {
+		t.Fatalf("主任务挂了子任务后应清掉自己的提醒时间与周期: %+v", mainRow)
+	}
+	if err := appDB.Model(&DeliveryJob{}).Where("reminder_id = ? AND status = ?", main.ID, "pending").Count(&mainJobs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if mainJobs != 0 {
+		t.Fatalf("主任务挂了子任务后不应再排队提醒，实际 %d 条", mainJobs)
+	}
+	var childJobs int64
+	if err := appDB.Model(&DeliveryJob{}).Where("reminder_id = ? AND status = ?", child.ID, "pending").Count(&childJobs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if childJobs == 0 {
+		t.Fatal("子任务的提醒时间应自己排提醒")
+	}
+
+	if _, err := setWorkTaskProgress(appDB, userID, child.ID, 60); err != nil {
+		t.Fatalf("set progress: %v", err)
+	}
+	tasks, stats, err := listWorkTasks(appDB, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 || len(tasks[0].Children) != 1 {
+		t.Fatalf("unexpected tree: %+v", tasks)
+	}
+	if tasks[0].EffectiveProgress != 60 || tasks[0].Children[0].EffectiveProgress != 60 {
+		t.Fatalf("进度应由子任务推导为 60: %+v", tasks[0])
+	}
+	if tasks[0].EffectiveCompleted || stats.Completed != 0 || stats.Subtasks != 1 {
+		t.Fatalf("未完成状态不对: task=%+v stats=%+v", tasks[0], stats)
+	}
+
+	if _, err := setWorkTaskProgress(appDB, userID, child.ID, 100); err != nil {
+		t.Fatalf("complete subtask: %v", err)
+	}
+	childDTO, err := getWorkTaskDTO(appDB, userID, child.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !childDTO.EffectiveCompleted || childDTO.EffectiveProgress != 100 {
+		t.Fatalf("子任务应完成: %+v", childDTO)
+	}
+	mainDTO, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !mainDTO.EffectiveCompleted || mainDTO.EffectiveProgress != 100 || mainDTO.CompletedAt == nil {
+		t.Fatalf("全部子任务完成后主任务应自动完成: %+v", mainDTO)
+	}
+
+	// 再挂一个未完成的子任务：主任务应回到未完成，进度按子任务平均。
+	second, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "填报年度数据", ParentID: main.ID, DueAt: &due, RepeatRule: "none",
+	})
+	if err != nil {
+		t.Fatalf("create second subtask: %v", err)
+	}
+	if _, err := setWorkTaskProgress(appDB, userID, second.ID, 40); err != nil {
+		t.Fatal(err)
+	}
+	mainDTO, err = getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mainDTO.EffectiveCompleted || mainDTO.CompletedAt != nil {
+		t.Fatalf("新挂子任务后主任务不应保持完成: %+v", mainDTO)
+	}
+	if mainDTO.EffectiveProgress != 70 { // (100 + 40) / 2
+		t.Fatalf("主任务派生进度 = %d, want 70", mainDTO.EffectiveProgress)
+	}
+
+	if err := deleteWorkTask(appDB, userID, main.ID); err != nil {
+		t.Fatalf("delete main: %v", err)
+	}
+	var alive int64
+	if err := appDB.Model(&Reminder{}).Where("user_id = ? AND kind = ? AND deleted_at IS NULL", userID, KindWork).Count(&alive).Error; err != nil {
+		t.Fatal(err)
+	}
+	if alive != 0 {
+		t.Fatalf("删除主任务应连同子任务一起删除，剩余 %d 条", alive)
+	}
+}
+
+func TestWorkTasksHiddenFromNormalViews(t *testing.T) {
+	cleanup := testDB(t)
+	defer cleanup()
+
+	const userID = 52
+	due := time.Now().Add(2 * time.Hour).Truncate(time.Second)
+	if _, err := createReminder(appDB, userID, SaveReminderInput{Title: "普通任务", DueAt: &due, RepeatRule: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := createWorkTask(appDB, userID, workTaskInput{Title: "工作主任务", DueAt: &due, RepeatRule: "none"}); err != nil {
+		t.Fatal(err)
+	}
+
+	items, err := listReminders(appDB, userID, "all", "", nil, true, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Title != "普通任务" {
+		t.Fatalf("普通列表不应出现工作提醒: %+v", items)
+	}
+
+	// /lists 不返回「工作提醒」这个隐藏栏目。
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(rec)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/reminder/lists", nil)
+	ctx.Set("userID", uint(userID))
+	handleListLists(appDB)(ctx)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("lists status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var payload struct {
+		Data []struct {
+			Template string `json:"template"`
+			Name     string `json:"name"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	for _, list := range payload.Data {
+		if list.Template == listTemplateWork || list.Name == workBucketListName {
+			t.Fatalf("普通清单列表不应返回工作提醒栏目: %+v", payload.Data)
+		}
+	}
+
+	// /summary 的知识：工作提醒不计入待办/未完成/完成数。
+	rec = httptest.NewRecorder()
+	ctx, _ = gin.CreateTestContext(rec)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/reminder/summary", nil)
+	ctx.Set("userID", uint(userID))
+	handleSummary(appDB)(ctx)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("summary status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var summary struct {
+		Data map[string]int64 `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil {
+		t.Fatal(err)
+	}
+	if summary.Data["all"] != 1 {
+		t.Fatalf("summary all = %d, want 1 (只算普通任务)", summary.Data["all"])
+	}
+
+	// 工作提醒完成后也不进「已完成」页与完成记录。
+	mainID := uint(0)
+	var workRows []Reminder
+	if err := appDB.Where("user_id = ? AND kind = ?", userID, KindWork).Find(&workRows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(workRows) != 1 {
+		t.Fatalf("应有一条工作主任务，实际 %d 条", len(workRows))
+	}
+	mainID = workRows[0].ID
+	if _, err := setWorkTaskProgress(appDB, userID, mainID, 100); err != nil {
+		t.Fatalf("complete work task: %v", err)
+	}
+	completed, err := listCompletedHistory(appDB, userID, CompletedRange{}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(completed) != 0 {
+		t.Fatalf("工作提醒的完成不应出现在普通已完成页: %+v", completed)
+	}
+}
+
+func TestSyncCarriesWorkHierarchyAndProgress(t *testing.T) {
+	withShanghaiLocal(t)
+	dbA, dbB := newSyncDB(t), newSyncDB(t)
+	userA := seedUser(t, dbA, "王耀辉", "admin")
+	userB := seedUser(t, dbB, "王耀辉", "admin")
+
+	due := time.Now().Add(3 * time.Hour).Truncate(time.Second)
+	main, err := createWorkTask(dbA, userA.ID, workTaskInput{
+		Title: "年度检修计划", DueAt: &due, RepeatRule: "none",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := createWorkTask(dbA, userA.ID, workTaskInput{
+		Title: "联系市公司审批", ParentID: main.ID, DueAt: &due, RepeatRule: "weekly",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setWorkTaskProgress(dbA, userA.ID, child.ID, 35); err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := buildSyncSnapshot(dbA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := applySyncSnapshot(dbB, snap); err != nil {
+		t.Fatalf("合并失败: %v", err)
+	}
+	tasks, _, err := listWorkTasks(dbB, userB.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 || len(tasks[0].Children) != 1 {
+		t.Fatalf("同步后工作提醒树不对: %+v", tasks)
+	}
+	if tasks[0].Title != "年度检修计划" || tasks[0].Children[0].Title != "联系市公司审批" {
+		t.Fatalf("同步后标题不对: %+v", tasks[0])
+	}
+	if tasks[0].Children[0].ParentID != tasks[0].ID {
+		t.Fatalf("子任务没挂到对端的主任务上: main=%d child.parent=%d", tasks[0].ID, tasks[0].Children[0].ParentID)
+	}
+	if tasks[0].Children[0].Progress != 35 || tasks[0].EffectiveProgress != 35 {
+		t.Fatalf("同步后进度不对: %+v", tasks[0])
+	}
+
+	// 再同步一次必须幂等。
+	second, err := applySyncSnapshot(dbB, snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.total() != 0 {
+		t.Fatalf("重复合并产生了改动：%+v", second)
+	}
+}

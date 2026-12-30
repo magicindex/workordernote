@@ -204,6 +204,13 @@ func init() {
 		&ChannelBinding{}, &ProviderConfig{}, &QQBindCode{}, &DeliveryJob{}, &DeliveryAttempt{}, &Notification{},
 	)
 
+	// 「工作提醒」固定页面：与课程表/养车录一样是个人偏好、默认开。
+	// 关掉只隐藏系统清单里的入口，主任务/子任务与提醒数据都保留。
+	sysconfig.RegisterConfig(sysconfig.ConfigDef{
+		Key: "work_reminder_enabled", Scope: sysconfig.ScopeUser, Type: sysconfig.TypeBool,
+		Default: "true", Public: true, Group: "features", Label: "工作提醒",
+		Description: "在侧栏「系统清单」里显示固定的「工作提醒」页面（主任务下挂子任务，每个子任务单独设置提醒时间、完成进度与重复周期）；关掉后入口隐藏，数据保留",
+	})
 	sysconfig.RegisterConfig(sysconfig.ConfigDef{
 		Key: "reminder_default_channels", Scope: sysconfig.ScopeUser, Type: sysconfig.TypeString,
 		Default: "inapp", Group: "reminder", Label: "默认提醒渠道",

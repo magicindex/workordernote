@@ -31,9 +31,14 @@ var supportedChannels = map[string]bool{
 const (
 	KindTask = "task"
 	KindNote = "note"
+	// KindWork 是「工作提醒」固定页面里的主任务/子任务。它们仍然是一行提醒
+	// （沿用到点提醒、重复、完成记录与双机同步），只是不混进普通清单视图：
+	// 列表、日历、统计与已完成页都会按 kind 把工作提醒摘掉，入口在侧栏
+	// 「系统清单 → 工作提醒」那个专门页面（见 work.go）。
+	KindWork = "work"
 )
 
-var supportedKinds = map[string]bool{KindTask: true, KindNote: true}
+var supportedKinds = map[string]bool{KindTask: true, KindNote: true, KindWork: true}
 
 // SyncUID 是这一行在「双机同步」里的身份标识，见 sync_identity.go。
 // 它的取值只在本应用的同步协议里有意义，不出现在任何业务接口的 JSON 里。
@@ -76,10 +81,16 @@ type Reminder struct {
 	// due（还款日）/ advance（还款日前几天提醒）。日历与列表据此给不同标记色。
 	CardID   uint   `gorm:"index" json:"card_id,omitempty"`
 	CardRole string `gorm:"size:16" json:"card_role"`
-	// Kind is "task" (default) or "note"; see the KindTask / KindNote
-	// constants. The column default keeps every pre-existing row on task
-	// semantics, so adding this field needs no data migration.
-	Kind     string     `gorm:"size:8;not null;default:task" json:"kind"`
+	// Kind is "task" (default), "note", or "work"; see the Kind* constants.
+	// The column default keeps every pre-existing row on task semantics, so
+	// adding this field needs no data migration.
+	Kind string `gorm:"size:8;not null;default:task" json:"kind"`
+	// ParentID / Progress 只用于 kind=work 的工作提醒：
+	//   · ParentID = 0 是主任务，> 0 指向所属主任务（只允许两层）；
+	//   · Progress 是 0–100 的完成进度，100 视为完成（主任务有子任务时由
+	//     子任务平均进度推导，见 work.go）。
+	ParentID uint `gorm:"not null;default:0;index" json:"parent_id"`
+	Progress int  `gorm:"not null;default:0" json:"progress"`
 	Priority int        `gorm:"not null;default:0" json:"priority"`
 	DueAt    *time.Time `gorm:"index:idx_reminders_user_due" json:"due_at"`
 	AllDay   bool       `gorm:"not null;default:false" json:"all_day"`

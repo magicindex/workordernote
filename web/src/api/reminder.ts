@@ -4,7 +4,7 @@ export type ReminderChannel = 'inapp' | 'email' | 'sms' | 'feishu' | 'qq' | 'din
 
 // A row is either a task (needs confirming completion) or a note (记事: a plain
 // record that counts as completed the moment it is created).
-export type ReminderKind = 'task' | 'note'
+export type ReminderKind = 'task' | 'note' | 'work'
 
 // 「已完成」记录有两个来源：
 //   history  —— completions 历史表，重复提醒的每一次完成（提醒删掉后记录仍在）
@@ -57,7 +57,7 @@ export interface ReminderList {
   position: number
   is_default: boolean
   open_count: number
-  template?: 'general' | 'credit_card' | 'notebook' | 'ceremony'
+  template?: 'general' | 'credit_card' | 'notebook' | 'ceremony' | 'work'
   /** 信用卡账单栏目才有：这一栏里有几张卡（侧栏角标用） */
   card_count?: number
   card_name?: string
@@ -86,6 +86,9 @@ export interface ReminderItem {
   /** 仪式感卡片图标 key（空＝按标题自动选） */
   icon?: string
   kind: ReminderKind
+  /** 工作提醒（kind=work）的父子关系与完成进度；普通提醒为 0 */
+  parent_id?: number
+  progress?: number
   priority: number
   due_at: string | null
   all_day: boolean

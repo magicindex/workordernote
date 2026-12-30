@@ -227,11 +227,15 @@ type syncReminder struct {
 	Icon       string `json:"icon,omitempty"`
 	CardRole   string `json:"card_role,omitempty"`
 	// 信用卡生成的提醒属于哪张卡：用 UID 指过去（对端要换成自己的卡片 ID）
-	CardUID  string     `json:"card_uid,omitempty"`
-	Kind     string     `json:"kind"`
-	Priority int        `json:"priority"`
-	DueAt    *time.Time `json:"due_at,omitempty"`
-	AllDay   bool       `json:"all_day"`
+	CardUID string `json:"card_uid,omitempty"`
+	Kind    string `json:"kind"`
+	// 工作提醒（kind=work）的父子关系与完成进度：用 ParentUID 指向主任务，
+	// 对端按自己的提醒 ID 换算；旧版本对端没有这两个字段，缺省即 0/nil（本机保留原值）。
+	ParentUID string     `json:"parent_uid,omitempty"`
+	Progress  *int       `json:"progress,omitempty"`
+	Priority  int        `json:"priority"`
+	DueAt     *time.Time `json:"due_at,omitempty"`
+	AllDay    bool       `json:"all_day"`
 	// 时间段任务的起止（计划页专用）；旧版本对端没有这两个字段，缺省即 NULL。
 	StartAt             *time.Time `json:"start_at,omitempty"`
 	EndAt               *time.Time `json:"end_at,omitempty"`

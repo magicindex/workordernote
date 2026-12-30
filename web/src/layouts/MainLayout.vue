@@ -101,7 +101,7 @@
               type="button"
               class="nav-row w-full text-left"
               :class="{ 'nav-row-active': systemActive }"
-              :title="railActive ? '系统清单' : '系统清单：展开课程表、养车录、信用卡账单、记事本、仪式感、提醒@他'"
+              :title="railActive ? '系统清单' : '系统清单：展开课程表、养车录、工作提醒、信用卡账单、记事本、仪式感、提醒@他'"
               data-nav-system
               :aria-expanded="systemOpen ? 'true' : 'false'"
               @click.stop="toggleSystemMenu"
@@ -133,6 +133,7 @@
                 :data-nav-system-item="item.key"
                 :data-nav-timetable="item.key === 'timetable' ? '' : undefined"
                 :data-nav-carlog="item.key === 'carlog' ? '' : undefined"
+                :data-nav-work="item.key === 'work' ? '' : undefined"
                 :data-nav-cards="item.key === 'cards' ? '' : undefined"
                 :data-nav-notebook="item.key === 'notebook' ? '' : undefined"
                 :data-nav-ceremony="item.key === 'ceremony' ? '' : undefined"
@@ -191,6 +192,7 @@
             :data-nav-independent-system="item.key"
             :data-nav-timetable="item.key === 'timetable' ? '' : undefined"
             :data-nav-carlog="item.key === 'carlog' ? '' : undefined"
+            :data-nav-work="item.key === 'work' ? '' : undefined"
             :data-nav-cards="item.key === 'cards' ? '' : undefined"
             :data-nav-notebook="item.key === 'notebook' ? '' : undefined"
             :data-nav-ceremony="item.key === 'ceremony' ? '' : undefined"
@@ -1003,7 +1005,7 @@ function myRowLabel(row: MyListRow): string {
 // 选一行 → 切到那一页并收起弹层。原来那个标签是信用卡账单的直达入口，现在也还在弹层里
 // （点一下就进去）——只是多了「所有清单」这一层。
 const listsSheetOpen = ref(false)
-const isListTabActive = computed(() => route.path.startsWith('/admin/list/') || route.path === '/admin/timetable' || route.path === '/admin/carlog')
+const isListTabActive = computed(() => route.path.startsWith('/admin/list/') || route.path === '/admin/timetable' || route.path === '/admin/carlog' || route.path === '/admin/work')
 // 底部标签栏按个人偏好顺序渲染（用户 2026-11-19）；「提醒@他」关掉时不占格。
 const mobileTabs = computed(() => mobileNav.tabOrder
   .filter((key) => key !== 'nudges' || authStore.nudgeEnabled)
@@ -1127,13 +1129,13 @@ function onMyRowTouchStart(row: MyListRow, event: TouchEvent) {
 const summary = ref<Record<string, number>>({})
 const systemMenuRef = ref<HTMLElement | null>(null)
 const systemOpen = ref(false)
-type SystemItemKey = 'timetable' | 'carlog' | 'cards' | 'notebook' | 'ceremony' | 'nudges'
+type SystemItemKey = 'timetable' | 'carlog' | 'work' | 'cards' | 'notebook' | 'ceremony' | 'nudges'
 const systemPlacement = ref<Record<SystemItemKey, 'system' | 'my'>>({
-  timetable: 'system', carlog: 'system', cards: 'system', notebook: 'system', ceremony: 'system', nudges: 'system',
+  timetable: 'system', carlog: 'system', work: 'system', cards: 'system', notebook: 'system', ceremony: 'system', nudges: 'system',
 })
 function parseSystemPlacement(raw: string): Record<SystemItemKey, 'system' | 'my'> {
   const next: Record<SystemItemKey, 'system' | 'my'> = {
-    timetable: 'system', carlog: 'system', cards: 'system', notebook: 'system', ceremony: 'system', nudges: 'system',
+    timetable: 'system', carlog: 'system', work: 'system', cards: 'system', notebook: 'system', ceremony: 'system', nudges: 'system',
   }
   try {
     const parsed = raw ? JSON.parse(raw) : null
@@ -1148,6 +1150,7 @@ function parseSystemPlacement(raw: string): Record<SystemItemKey, 'system' | 'my
 const systemIcons = {
   timetable: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="4" y="5" width="16" height="15" rx="2.5" stroke-width="1.7"/><path d="M4 10h16M9 3.5v3M15 3.5v3M8.5 14h2M13.5 14h2M8.5 17h2" stroke-width="1.7" stroke-linecap="round"/></svg>',
   carlog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 15v-2.6L6.6 8h10.8L19 12.4V15" stroke-width="1.7" stroke-linejoin="round"/><path d="M3.5 15h17v2.5H17V16H7v1.5H3.5V15Z" stroke-width="1.7" stroke-linejoin="round"/><path d="M6.8 8 6 5.5h5.2M17.2 8l.8-2.5h-3" stroke-width="1.7" stroke-linecap="round"/><path d="M7.4 12.3h9.2" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  work: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M7 4.5h10a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V6A1.5 1.5 0 0 1 7 4.5Z" stroke-width="1.7"/><path d="M9 9h6M9 12.5h6M9 16h3.5" stroke-width="1.7" stroke-linecap="round"/></svg>',
   cards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="6" width="18" height="12" rx="2.5" stroke-width="1.7"/><path d="M3 10h18M6.5 14h4" stroke-width="1.7" stroke-linecap="round"/></svg>',
   notebook: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="6" y="3.5" width="13.5" height="17" rx="2.5" stroke-width="1.7"/><path d="M6 8h2.2M6 12h2.2M6 16h2.2" stroke-width="1.7" stroke-linecap="round"/><path d="M12.5 3.5v6.4l2.4-1.5 2.4 1.5V3.5" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   ceremony: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l2.4 5.2 5.6.7-4.1 3.9 1.1 5.6-5-2.8-5 2.8 1.1-5.6L4 8.9l5.6-.7L12 3Z" stroke-width="1.7" stroke-linejoin="round"/></svg>',
@@ -1161,6 +1164,9 @@ const allSystemItems = computed(() => {
   }
   if (authStore.carlogEnabled) {
     items.push({ key: 'carlog', to: '/admin/carlog', label: '养车录', title: '养车录：保养、维修、改装、审车、保险等记录与花费', count: 0, tone: 'bg-teal-500/12 text-teal-600 dark:text-teal-400', icon: systemIcons.carlog })
+  }
+  if (authStore.workReminderEnabled) {
+    items.push({ key: 'work', to: '/admin/work', label: '工作提醒', title: '工作提醒：主任务下挂子任务，单独设置提醒时间、进度与重复周期', count: 0, tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-300', icon: systemIcons.work })
   }
   if (authStore.creditCardEnabled && cardBucket.value) {
     items.push({ key: 'cards', to: `/admin/list/${cardBucket.value.id}`, label: '信用卡账单', title: '信用卡账单：卡片、账单日与还款提醒', count: cardBucket.value.card_count || 0, tone: 'bg-brand-500/12 text-brand-500', icon: systemIcons.cards })
@@ -1335,10 +1341,11 @@ const QUICK_ADD_HOSTS = ['Home', 'Planned', 'AllReminders', 'Completed', 'Remind
  *  Dashboard（首页看板）用户 2026-11-14 要求「只是用来展示」，所以也藏掉。 */
 const FAB_HIDE_ROUTES = ['Dashboard', 'Trash', 'Donate', 'AdminUsers', 'AdminConfigs', 'AdminAudit', 'Channels', 'Profile', 'Settings', 'Notifications']
 /** 手机悬浮按钮按频道决定动作：提醒@他/信用卡/仪式感/养车录打开各自的“新建”，其余进待办新建卡。 */
-type FabAction = 'nudge' | 'credit' | 'ceremony' | 'car' | 'reminder'
+type FabAction = 'nudge' | 'credit' | 'ceremony' | 'car' | 'work' | 'reminder'
 const fabAction = computed<FabAction>(() => {
   if (route.name === 'Nudges') return 'nudge'
   if (route.name === 'CarLog') return 'car'
+  if (route.name === 'WorkReminder') return 'work'
   if (route.name === 'ReminderList') {
     const list = lists.value.find((l) => String(l.id) === String(route.params.id))
     if (list?.template === 'credit_card') return 'credit'
@@ -1351,6 +1358,7 @@ const fabLabel = computed(() => ({
   credit: '新建卡片',
   ceremony: '新建事项',
   car: '记一笔养车',
+  work: '新建主任务',
   reminder: '新建待办',
 }[fabAction.value]))
 async function onMobileFab() {
@@ -1359,6 +1367,7 @@ async function onMobileFab() {
     credit: '[data-card-add]',
     ceremony: '[data-ceremony-add]',
     car: '[data-carlog-add]',
+    work: '[data-work-add]',
   }
   const selector = selectors[fabAction.value]
   if (selector) {

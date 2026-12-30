@@ -356,6 +356,13 @@ func applySyncReminders(tx *gorm.DB, snap syncSnapshot, users map[string]databas
 					return nil, err
 				}
 				listID = bucket.ID
+			} else if normalizeKind(incoming.Kind) == KindWork {
+				// 工作提醒同理：本机用自己的「工作提醒」隐藏栏目，父子关系按提醒 UID 换算。
+				bucket, err := ensureWorkBucket(tx, owner.ID)
+				if err != nil {
+					return nil, err
+				}
+				listID = bucket.ID
 			} else if listID == 0 {
 				fallback, err := ensureDefaultList(tx, owner.ID)
 				if err != nil {
@@ -368,6 +375,7 @@ func applySyncReminders(tx *gorm.DB, snap syncSnapshot, users map[string]databas
 				Title: incoming.Title, Notes: incoming.Notes, Color: incoming.Color, BottomText: incoming.BottomText, Icon: incoming.Icon, CardRole: incoming.CardRole,
 				CardID:   cardIDs[incoming.CardUID],
 				Kind:     normalizeKind(incoming.Kind),
+				Progress: 0,
 				Priority: incoming.Priority, DueAt: incoming.DueAt, AllDay: incoming.AllDay,
 				StartAt: incoming.StartAt, EndAt: incoming.EndAt,
 				RepeatRule: incoming.RepeatRule, Calendar: incoming.Calendar,
@@ -379,6 +387,9 @@ func applySyncReminders(tx *gorm.DB, snap syncSnapshot, users map[string]databas
 				CompletedAt:         incoming.CompletedAt, CompletedNote: normalizeCompletionNote(incoming.CompletedNote), SnoozedUntil: incoming.SnoozedUntil,
 				Position: incoming.Position, Version: incoming.Version,
 				CreatedAt: incoming.CreatedAt, UpdatedAt: incoming.UpdatedAt,
+			}
+			if incoming.Progress != nil {
+				row.Progress = clampWorkProgress(*incoming.Progress)
 			}
 			if err := tx.Create(&row).Error; err != nil {
 				return nil, err
@@ -448,6 +459,12 @@ func applySyncReminders(tx *gorm.DB, snap syncSnapshot, users map[string]databas
 				return nil, err
 			}
 			listID = bucket.ID
+		} else if normalizeKind(incoming.Kind) == KindWork {
+			bucket, err := ensureWorkBucket(tx, owner.ID)
+			if err != nil {
+				return nil, err
+			}
+			listID = bucket.ID
 		} else if listID == 0 {
 			fallback, err := ensureDefaultList(tx, owner.ID)
 			if err != nil {
@@ -466,27 +483,32 @@ func applySyncReminders(tx *gorm.DB, snap syncSnapshot, users map[string]databas
 		// 用 map 而不是结构体更新：结构体更新会跳过零值（清不掉 completed_at、
 		// snoozed_until、deleted_at），而且会顺手把 updated_at 改成「现在」，
 		// 那会让本机的时间戳凭空领先对端，双向同步时对方的每次修改都被判成更旧。
+		updates := map[string]interface{}{
+			"list_id": listID, "title": incoming.Title, "notes": incoming.Notes,
+			"bottom_text": incoming.BottomText,
+			"color":       incoming.Color,
+			"icon":        incoming.Icon,
+			"card_role":   incoming.CardRole, "card_id": cardIDs[incoming.CardUID],
+			"kind": normalizeKind(incoming.Kind), "priority": incoming.Priority,
+			"due_at": incoming.DueAt, "all_day": incoming.AllDay,
+			"start_at": incoming.StartAt, "end_at": incoming.EndAt,
+			"repeat_rule": incoming.RepeatRule, "calendar": incoming.Calendar,
+			"lunar_anchor":          incoming.LunarAnchor,
+			"accent":                incoming.Accent,
+			"background":            incoming.Background,
+			"bg_blur":               incoming.BgBlur,
+			"bg_mask":               incoming.BgMask,
+			"repeat_notify_minutes": incoming.RepeatNotifyMinutes,
+			"completed_at":          incoming.CompletedAt, "completed_note": completedNote, "snoozed_until": incoming.SnoozedUntil,
+			"position": incoming.Position, "version": incoming.Version,
+			"deleted_at": nil, "purged_at": nil, "updated_at": incoming.UpdatedAt,
+		}
+		// 旧版本对端没有进度字段（nil）：保留本机已有的进度，别把它清成 0。
+		if incoming.Progress != nil {
+			updates["progress"] = clampWorkProgress(*incoming.Progress)
+		}
 		if err := tx.Model(&Reminder{}).Where("id = ?", existing.ID).
-			Updates(map[string]interface{}{
-				"list_id": listID, "title": incoming.Title, "notes": incoming.Notes,
-				"bottom_text": incoming.BottomText,
-				"color":       incoming.Color,
-				"icon":        incoming.Icon,
-				"card_role":   incoming.CardRole, "card_id": cardIDs[incoming.CardUID],
-				"kind": normalizeKind(incoming.Kind), "priority": incoming.Priority,
-				"due_at": incoming.DueAt, "all_day": incoming.AllDay,
-				"start_at": incoming.StartAt, "end_at": incoming.EndAt,
-				"repeat_rule": incoming.RepeatRule, "calendar": incoming.Calendar,
-				"lunar_anchor":          incoming.LunarAnchor,
-				"accent":                incoming.Accent,
-				"background":            incoming.Background,
-				"bg_blur":               incoming.BgBlur,
-				"bg_mask":               incoming.BgMask,
-				"repeat_notify_minutes": incoming.RepeatNotifyMinutes,
-				"completed_at":          incoming.CompletedAt, "completed_note": completedNote, "snoozed_until": incoming.SnoozedUntil,
-				"position": incoming.Position, "version": incoming.Version,
-				"deleted_at": nil, "purged_at": nil, "updated_at": incoming.UpdatedAt,
-			}).Error; err != nil {
+			Updates(updates).Error; err != nil {
 			return nil, err
 		}
 		existing.ListID = listID
@@ -504,6 +526,33 @@ func applySyncReminders(tx *gorm.DB, snap syncSnapshot, users map[string]databas
 		}
 		stats.RemindersUpdated++
 		stats.AffectedUsers = append(stats.AffectedUsers, existing.UserID)
+	}
+	// 工作提醒的父子关系：按 ParentUID 换算成本机的提醒 ID（要等所有行都建好，
+	// 因为快照里父任务可能排在子任务后面）。
+	for _, incoming := range snap.Reminders {
+		if incoming.ParentUID == "" || incoming.UID == "" {
+			continue
+		}
+		childID, ok := out[incoming.UID]
+		if !ok || childID == 0 {
+			continue
+		}
+		parentID, ok := out[incoming.ParentUID]
+		if !ok || parentID == 0 {
+			continue
+		}
+		var child Reminder
+		if err := tx.Select("id", "parent_id").First(&child, childID).Error; err != nil {
+			continue
+		}
+		// 只在本地还没挂到任何主任务时补上父关系：父子关系创建后不会变，
+		// 已有父关系说明这是本机已经对齐过的行，不被旧版本对端的一次回传改掉。
+		if child.ParentID == 0 {
+			if err := tx.Model(&Reminder{}).Where("id = ?", childID).
+				UpdateColumn("parent_id", parentID).Error; err != nil {
+				return nil, err
+			}
+		}
 	}
 	return out, nil
 }
@@ -687,6 +736,7 @@ func sameReminder(local *Reminder, incoming syncReminder, listID uint, channels 
 		equalTimePtr(local.SnoozedUntil, incoming.SnoozedUntil) &&
 		local.Position == incoming.Position &&
 		local.Version == incoming.Version &&
+		(incoming.Progress == nil || local.Progress == clampWorkProgress(*incoming.Progress)) &&
 		(local.DeletedAt != nil) == incoming.Deleted &&
 		equalTimePtr(local.PurgedAt, incoming.PurgedAt) &&
 		sameChannels(channels, incoming.Channels)

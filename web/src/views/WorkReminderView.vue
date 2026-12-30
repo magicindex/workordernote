@@ -1,0 +1,608 @@
+<template>
+  <div class="page-container mx-auto max-w-5xl animate-fade-in" data-work-page>
+    <PageHeader
+      title="工作提醒"
+      description="一个主任务下可以挂多个子任务；每个子任务单独设置提醒时间、完成进度与重复周期。只有单主任务时，提醒时间与周期设在主任务上。"
+    >
+      <template #actions>
+        <button type="button" class="btn-primary !h-9 !px-4 text-xs" data-work-add @click="openCreateMain">
+          ＋ 新建主任务
+        </button>
+      </template>
+    </PageHeader>
+
+    <div
+      v-if="errorMsg"
+      class="surface mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-3 text-sm text-destructive"
+      role="alert"
+      data-work-error
+    >
+      <span>{{ errorMsg }}</span>
+      <button type="button" class="btn-secondary !h-8 !px-3 text-xs" @click="loadTasks()">重试</button>
+    </div>
+
+    <template v-if="loading">
+      <div class="mt-4 flex flex-wrap gap-2">
+        <div v-for="i in 4" :key="i" class="h-7 w-24 animate-pulse rounded-full bg-muted"></div>
+      </div>
+      <div class="mt-4 space-y-3">
+        <div v-for="i in 3" :key="i" class="surface h-28 animate-pulse rounded-2xl"></div>
+      </div>
+    </template>
+
+    <template v-else>
+      <div class="mt-4 flex flex-wrap items-center gap-2" data-work-stats>
+        <span class="work-stat" data-work-stat="main_tasks">主任务 <b>{{ stats.main_tasks }}</b></span>
+        <span class="work-stat" data-work-stat="subtasks">子任务 <b>{{ stats.subtasks }}</b></span>
+        <span class="work-stat" data-work-stat="open">未完成 <b>{{ stats.open }}</b></span>
+        <span class="work-stat" data-work-stat="completed">已完成 <b>{{ stats.completed }}</b></span>
+        <span v-if="stats.overdue" class="work-stat !bg-rose-500/10 !text-rose-600 dark:!text-rose-300" data-work-stat="overdue">
+          已逾期 <b>{{ stats.overdue }}</b>
+        </span>
+        <span v-if="notice" class="ml-auto text-[11px] font-semibold text-emerald-600 dark:text-emerald-300" data-work-notice>
+          {{ notice }}
+        </span>
+      </div>
+
+      <div v-if="!tasks.length" class="surface mt-4 flex flex-col items-center gap-3 rounded-2xl px-6 py-12 text-center" data-work-empty>
+        <span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-300">
+          <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M7 4.5h10a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V6A1.5 1.5 0 0 1 7 4.5Z" stroke-width="1.7"/>
+            <path d="M9 9h6M9 12.5h6M9 16h3.5" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <div>
+          <p class="text-sm font-bold text-foreground">还没有工作提醒</p>
+          <p class="mt-1 text-xs leading-5 text-muted-foreground">新建一个主任务，再在下面添加子任务；每个子任务都能单独设提醒时间、进度和重复周期。</p>
+        </div>
+        <button type="button" class="btn-primary !h-9 !px-4 text-xs" data-work-empty-add @click="openCreateMain">＋ 新建主任务</button>
+      </div>
+
+      <section v-else class="mt-4 space-y-4" data-work-list>
+        <article
+          v-for="task in tasks"
+          :key="task.id"
+          class="surface overflow-hidden rounded-2xl"
+          data-work-task="main"
+          :data-work-id="task.id"
+        >
+          <div class="flex flex-wrap items-start gap-3 p-3 sm:p-4">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-300">
+              <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" aria-hidden="true">
+                <path d="M7 4.5h10a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V6A1.5 1.5 0 0 1 7 4.5Z" stroke-width="1.7"/>
+                <path d="M9 9h6M9 12.5h6M9 16h3.5" stroke-width="1.7" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="text-[10px] font-bold tracking-[0.12em] text-muted-foreground">工作安排 · 主任务</p>
+              <h2 class="mt-0.5 break-words text-sm font-extrabold leading-5 text-foreground" data-work-title>{{ task.title }}</h2>
+              <p v-if="task.notes" class="mt-1 whitespace-pre-line break-words text-[11px] leading-4 text-muted-foreground" data-work-notes>{{ task.notes }}</p>
+            </div>
+            <div class="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
+              <span v-if="task.children.length" class="work-pct" data-work-main-progress>{{ task.effective_progress }}%</span>
+              <button type="button" class="work-action" data-work-add-subtask @click="openCreateSub(task)">＋ 新增子任务</button>
+              <button type="button" class="work-action" data-work-edit @click="openEdit(task)">编辑</button>
+              <button type="button" class="work-action hover:!text-rose-500" data-work-delete @click="askDelete(task)">删除</button>
+            </div>
+          </div>
+
+          <!-- 单主任务：提醒时间/重复周期/进度都设在主任务自己身上 -->
+          <div
+            v-if="!task.children.length"
+            class="mx-3 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-2 sm:mx-4 sm:mb-4"
+            data-work-main-reminder
+          >
+            <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(task) }" data-work-due @click="openEdit(task)">
+              <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.2" stroke-width="1.7"/><path d="M12 7.5V12l3 1.8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              {{ formatDue(task.due_at) }}
+            </button>
+            <span v-if="task.repeat_rule !== 'none'" class="work-chip" data-work-repeat>
+              {{ repeatLabel(task.repeat_rule) }}
+            </span>
+            <span v-if="task.repeat_notify_minutes > 0" class="work-chip" data-work-repeat-notify>
+              {{ notifyIntervalLabel(task.repeat_notify_minutes) }}
+            </span>
+            <button
+              type="button"
+              class="work-chip"
+              :class="{ 'work-chip-done': task.effective_completed }"
+              data-work-toggle
+              @click="toggleDone(task)"
+            >
+              {{ task.effective_completed ? '已完成' : (task.repeat_rule !== 'none' ? '完成本次' : '标记完成') }}
+            </button>
+            <div class="ml-auto flex min-w-[9rem] flex-1 items-center gap-2 sm:max-w-[16rem]">
+              <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                <div class="h-full rounded-full bg-amber-500 transition-all" :style="{ width: task.effective_progress + '%' }"></div>
+              </div>
+              <button type="button" class="work-pct" data-work-progress @click="openEdit(task)">{{ task.effective_progress }}%</button>
+            </div>
+          </div>
+          <p v-else class="mx-3 mb-3 text-[11px] leading-4 text-muted-foreground sm:mx-4 sm:mb-4" data-work-main-hint>
+            主任务下已有 {{ task.children.length }} 个子任务，提醒时间与重复周期由各子任务单独设置；主任务进度自动计算。
+          </p>
+
+          <!-- 子任务：像图样一样缩进挂在主任务下，每一行自己设提醒时间、进度、重复周期 -->
+          <div v-if="task.children.length" class="mx-3 mb-3 space-y-2 border-l-2 border-amber-400/40 pl-3 sm:mx-4 sm:mb-4 sm:pl-4" data-work-children>
+            <div
+              v-for="child in task.children"
+              :key="child.id"
+              class="rounded-xl border border-border/60 bg-surface/60 p-2.5 sm:p-3"
+              data-work-task="subtask"
+              :data-work-id="child.id"
+            >
+              <div class="flex flex-wrap items-start gap-2">
+                <button
+                  type="button"
+                  class="work-check"
+                  :class="{ 'work-check-done': child.effective_completed }"
+                  :aria-pressed="child.effective_completed ? 'true' : 'false'"
+                  :aria-label="child.effective_completed ? '取消完成' : '标记完成'"
+                  data-work-toggle
+                  @click="toggleDone(child)"
+                >
+                  <svg v-if="child.effective_completed" viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" aria-hidden="true">
+                    <path d="m5 12.5 4.5 4.5L19 7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+                <div class="min-w-0 flex-1">
+                  <p class="text-[10px] font-bold tracking-[0.12em] text-muted-foreground">工作安排 · 子任务</p>
+                  <p
+                    class="mt-0.5 break-words text-[13px] font-bold leading-5 text-foreground"
+                    :class="{ 'text-muted-foreground line-through': child.effective_completed }"
+                    data-work-title
+                  >{{ child.title }}</p>
+                  <p v-if="child.notes" class="mt-0.5 whitespace-pre-line break-words text-[11px] leading-4 text-muted-foreground" data-work-notes>{{ child.notes }}</p>
+                </div>
+                <div class="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
+                  <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(child) }" data-work-due @click="openEdit(child)">
+                    {{ formatDue(child.due_at) }}
+                  </button>
+                  <span v-if="child.repeat_rule !== 'none'" class="work-chip" data-work-repeat>{{ repeatLabel(child.repeat_rule) }}</span>
+                  <span v-if="child.repeat_notify_minutes > 0" class="work-chip" data-work-repeat-notify>{{ notifyIntervalLabel(child.repeat_notify_minutes) }}</span>
+                  <button type="button" class="work-pct" data-work-progress @click="openEdit(child)">{{ child.effective_progress }}%</button>
+                  <button type="button" class="work-action" data-work-edit @click="openEdit(child)">设置</button>
+                  <button type="button" class="work-action hover:!text-rose-500" data-work-delete @click="askDelete(child)">删除</button>
+                </div>
+              </div>
+              <div class="mt-2 flex items-center gap-2">
+                <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                  <div class="h-full rounded-full bg-amber-500 transition-all" :style="{ width: child.effective_progress + '%' }"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+    </template>
+
+    <!-- 新建/编辑任务：提醒时间、重复周期、完成进度都集中在这一处 -->
+    <Modal v-model="formOpen" :title="formTitle" size="lg">
+      <form class="space-y-4" @submit.prevent="saveForm">
+        <label class="block">
+          <span class="work-field-label">任务标题</span>
+          <input
+            v-model="form.title"
+            type="text"
+            maxlength="200"
+            class="input-field mt-1.5"
+            placeholder="例如：年度设备检修计划"
+            data-work-title-input
+          />
+        </label>
+        <label class="block">
+          <span class="work-field-label">备注（可选）</span>
+          <textarea
+            v-model="form.notes"
+            rows="3"
+            class="input-field mt-1.5 !py-2 text-[13px] leading-5"
+            placeholder="补充说明"
+            data-work-notes-input
+          ></textarea>
+        </label>
+
+        <div
+          v-if="formHasChildren"
+          class="rounded-xl border border-border/60 bg-muted/50 px-3 py-2.5 text-[11px] leading-5 text-muted-foreground"
+          data-work-children-hint
+        >
+          主任务下已有子任务，提醒时间、重复周期与完成进度由各子任务单独设置；主任务进度自动按子任务计算。
+        </div>
+        <template v-else>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <span class="work-field-label">提醒时间</span>
+              <div class="mt-1.5 flex items-stretch gap-1.5">
+                <input
+                  v-model="form.dueLocal"
+                  type="datetime-local"
+                  class="input-field min-w-0 flex-1 !py-1.5 text-[13px]"
+                  data-work-due-input
+                />
+                <button v-if="form.dueLocal" type="button" class="btn-secondary !h-9 shrink-0 !px-3 text-xs" data-work-due-clear @click="form.dueLocal = ''">
+                  清除
+                </button>
+              </div>
+            </div>
+            <label class="block">
+              <span class="work-field-label">重复周期</span>
+              <select
+                v-model="form.repeat_rule"
+                class="input-field mt-1.5"
+                :disabled="!form.dueLocal"
+                :title="!form.dueLocal ? '请先选择提醒时间' : '重复周期'"
+                data-work-repeat-input
+              >
+                <option value="none">不重复</option>
+                <option value="daily">每天</option>
+                <option value="weekly">每周</option>
+                <option value="monthly">每月</option>
+                <option value="yearly">每年</option>
+              </select>
+            </label>
+            <div>
+              <span class="work-field-label">重复提醒间隔</span>
+              <div class="mt-1.5" :class="{ 'pointer-events-none opacity-50': !form.dueLocal }">
+                <RepeatNotifySelect v-model="form.repeat_notify_minutes" data-work-repeat-notify-input />
+              </div>
+              <p class="mt-1 text-[10px] leading-4 text-muted-foreground">到点后未完成时，按这个间隔再提醒。</p>
+            </div>
+            <div>
+              <span class="work-field-label">完成进度</span>
+              <div class="mt-1.5 flex items-center gap-2">
+                <input
+                  v-model.number="form.progress"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  class="h-1.5 flex-1 cursor-pointer accent-amber-500"
+                  data-work-progress-range
+                />
+                <span class="w-11 shrink-0 text-right text-xs font-extrabold text-foreground" data-work-progress-value>{{ form.progress }}%</span>
+              </div>
+              <div class="mt-1.5 flex flex-wrap gap-1">
+                <button
+                  v-for="p in [0, 25, 50, 75, 100]"
+                  :key="p"
+                  type="button"
+                  class="work-quick-pct"
+                  :class="{ 'work-quick-pct-active': form.progress === p }"
+                  :data-work-progress-quick="p"
+                  @click="form.progress = p"
+                >{{ p }}%</button>
+              </div>
+            </div>
+          </div>
+          <p class="text-[11px] leading-5 text-muted-foreground">
+            没有提醒时间也可以保存；设置重复周期前先选择提醒时间。进度到 100% 即视为完成；重复任务完成后会滚动到下一次。
+          </p>
+        </template>
+
+        <p v-if="formError" class="text-xs font-semibold text-destructive" data-work-form-error>{{ formError }}</p>
+        <div class="flex justify-end gap-2 border-t border-border/70 pt-3">
+          <button type="button" class="btn-secondary !h-9 !px-4 text-xs" @click="formOpen = false">取消</button>
+          <button type="submit" class="btn-primary !h-9 !px-5 text-xs" :disabled="saving || !form.title.trim()" data-work-save>
+            {{ saving ? '保存中…' : '保存' }}
+          </button>
+        </div>
+      </form>
+    </Modal>
+
+    <ConfirmDialog
+      v-model="deleteOpen"
+      danger
+      title="删除工作提醒？"
+      :message="deleteMessage"
+      confirm-text="删除"
+      loading-text="删除中…"
+      :loading="deleting"
+      @confirm="confirmDelete"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import PageHeader from '../components/PageHeader.vue'
+import Modal from '../components/Modal.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import RepeatNotifySelect from '../components/RepeatNotifySelect.vue'
+import {
+  createWorkTask,
+  deleteWorkTask,
+  getWorkTasks,
+  setWorkTaskProgress,
+  updateWorkTask,
+  type WorkStats,
+  type WorkTask,
+} from '../api/work'
+
+const tasks = ref<WorkTask[]>([])
+const stats = ref<WorkStats>({ main_tasks: 0, subtasks: 0, open: 0, completed: 0, overdue: 0 })
+const loading = ref(true)
+const errorMsg = ref('')
+const notice = ref('')
+
+const formOpen = ref(false)
+const saving = ref(false)
+const formError = ref('')
+const form = reactive({
+  id: 0,
+  parentId: 0,
+  title: '',
+  notes: '',
+  dueLocal: '',
+  repeat_rule: 'none',
+  repeat_notify_minutes: 0,
+  progress: 0,
+  originalProgress: 0,
+  version: 0,
+})
+const formHasChildren = ref(false)
+const formKind = ref<'main' | 'sub' | 'edit'>('main')
+
+const formTitle = computed(() => {
+  if (form.id) return form.parentId === 0 ? '编辑主任务' : '编辑子任务'
+  return formKind.value === 'sub' ? '新增子任务' : '新建主任务'
+})
+
+const deleteOpen = ref(false)
+const deleting = ref(false)
+const deleteTarget = ref<WorkTask | null>(null)
+const deleteMessage = computed(() => {
+  const target = deleteTarget.value
+  if (!target) return ''
+  if (target.children?.length) return `删除主任务会一并删除它下面的 ${target.children.length} 个子任务，删除后无法恢复。`
+  return `「${target.title}」删除后无法恢复。`
+})
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+function formatDue(value: string | null | undefined) {
+  if (!value) return '任何时候'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return '任何时候'
+  const now = new Date()
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const sameDay = d.toDateString() === now.toDateString()
+  const tomorrow = new Date(now)
+  tomorrow.setDate(now.getDate() + 1)
+  if (sameDay) return `今天 ${time}`
+  if (d.toDateString() === tomorrow.toDateString()) return `明天 ${time}`
+  if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日 ${time}`
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${time}`
+}
+
+function toLocalInput(value: string | null | undefined) {
+  if (!value) return ''
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function repeatLabel(rule: string) {
+  return ({ none: '不重复', daily: '每天', weekly: '每周', monthly: '每月', yearly: '每年' } as Record<string, string>)[rule] || '不重复'
+}
+
+function notifyIntervalLabel(minutes: number) {
+  if (!minutes) return ''
+  if (minutes % 1440 === 0) return `每 ${minutes / 1440} 天再提醒`
+  if (minutes % 60 === 0) return `每 ${minutes / 60} 小时再提醒`
+  return `每 ${minutes} 分钟再提醒`
+}
+
+function isOverdue(task: WorkTask) {
+  return !!task.due_at && !task.effective_completed && new Date(task.due_at).getTime() < Date.now()
+}
+
+function findTask(id: number): WorkTask | null {
+  for (const main of tasks.value) {
+    if (main.id === id) return main
+    for (const child of main.children) if (child.id === id) return child
+  }
+  return null
+}
+
+async function loadTasks(silent = false) {
+  if (!silent) loading.value = true
+  errorMsg.value = ''
+  try {
+    const res = await getWorkTasks()
+    const payload = (res.data?.data || {}) as { tasks?: WorkTask[]; stats?: WorkStats }
+    tasks.value = Array.isArray(payload.tasks) ? payload.tasks : []
+    stats.value = payload.stats || { main_tasks: 0, subtasks: 0, open: 0, completed: 0, overdue: 0 }
+  } catch (err: any) {
+    errorMsg.value = err?.response?.data?.message || '读取工作提醒失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+function resetForm() {
+  formError.value = ''
+  form.id = 0
+  form.parentId = 0
+  form.title = ''
+  form.notes = ''
+  form.dueLocal = ''
+  form.repeat_rule = 'none'
+  form.repeat_notify_minutes = 0
+  form.progress = 0
+  form.originalProgress = 0
+  form.version = 0
+  formHasChildren.value = false
+}
+
+function openCreateMain() {
+  resetForm()
+  formKind.value = 'main'
+  formOpen.value = true
+}
+
+function openCreateSub(parent: WorkTask) {
+  resetForm()
+  formKind.value = 'sub'
+  form.parentId = parent.id
+  formOpen.value = true
+}
+
+function openEdit(task: WorkTask) {
+  resetForm()
+  formKind.value = 'edit'
+  form.id = task.id
+  form.parentId = task.parent_id
+  form.title = task.title
+  form.notes = task.notes || ''
+  form.dueLocal = toLocalInput(task.due_at)
+  form.repeat_rule = task.repeat_rule || 'none'
+  form.repeat_notify_minutes = task.repeat_notify_minutes || 0
+  form.progress = task.effective_progress
+  form.originalProgress = task.effective_progress
+  form.version = task.version
+  formHasChildren.value = task.parent_id === 0 && task.children.length > 0
+  formOpen.value = true
+}
+
+async function saveForm() {
+  if (saving.value) return
+  const title = form.title.trim()
+  if (!title) {
+    formError.value = '请输入任务标题'
+    return
+  }
+  saving.value = true
+  formError.value = ''
+  try {
+    const hasDue = !!form.dueLocal && !formHasChildren.value
+    const payload = {
+      title,
+      notes: form.notes,
+      due_at: hasDue ? new Date(form.dueLocal).toISOString() : null,
+      repeat_rule: hasDue ? form.repeat_rule : 'none',
+      repeat_notify_minutes: hasDue ? form.repeat_notify_minutes : 0,
+      version: form.version,
+    }
+    if (form.id) {
+      await updateWorkTask(form.id, payload)
+      if (!formHasChildren.value && form.progress !== form.originalProgress) {
+        await setWorkTaskProgress(form.id, form.progress)
+      }
+    } else {
+      await createWorkTask({ ...payload, parent_id: form.parentId, progress: form.progress })
+    }
+    formOpen.value = false
+    await loadTasks(true)
+    notice.value = form.id ? '已保存' : '已创建'
+    setTimeout(() => { notice.value = '' }, 2600)
+  } catch (err: any) {
+    formError.value = err?.response?.data?.message || '保存失败'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function toggleDone(task: WorkTask) {
+  const completing = !task.effective_completed
+  try {
+    await setWorkTaskProgress(task.id, completing ? 100 : 0)
+    await loadTasks(true)
+    const next = findTask(task.id)
+    if (completing && task.repeat_rule && task.repeat_rule !== 'none') {
+      notice.value = next ? `已完成本次，下一次提醒：${formatDue(next.due_at)}` : '已完成本次'
+    } else {
+      notice.value = completing ? '已标记完成' : '已恢复为未完成'
+    }
+    setTimeout(() => { notice.value = '' }, 3200)
+  } catch (err: any) {
+    errorMsg.value = err?.response?.data?.message || '更新进度失败'
+  }
+}
+
+function askDelete(task: WorkTask) {
+  deleteTarget.value = task
+  deleteOpen.value = true
+}
+
+async function confirmDelete() {
+  const target = deleteTarget.value
+  if (!target || deleting.value) return
+  deleting.value = true
+  errorMsg.value = ''
+  try {
+    await deleteWorkTask(target.id)
+    deleteOpen.value = false
+    deleteTarget.value = null
+    await loadTasks(true)
+    notice.value = '已删除'
+    setTimeout(() => { notice.value = '' }, 2600)
+  } catch (err: any) {
+    errorMsg.value = err?.response?.data?.message || '删除失败'
+    deleteOpen.value = false
+  } finally {
+    deleting.value = false
+  }
+}
+
+// 清除提醒时间时，重复周期/重复提醒间隔一起清掉（没有提醒时间的周期没有意义）。
+watch(() => form.dueLocal, (value) => {
+  if (!value) {
+    form.repeat_rule = 'none'
+    form.repeat_notify_minutes = 0
+  }
+})
+
+onMounted(() => { void loadTasks() })
+</script>
+
+<style scoped>
+.work-stat {
+  @apply inline-flex items-center gap-1 rounded-full border border-border/60 bg-surface/70 px-2.5 py-1 text-[11px] font-semibold text-muted-foreground;
+}
+.work-stat b {
+  @apply text-foreground;
+}
+.work-chip {
+  @apply inline-flex max-w-full items-center gap-1 truncate rounded-full border border-border/60 bg-surface px-2.5 py-1 text-[11px] font-bold text-foreground transition;
+}
+.work-chip:hover {
+  @apply border-amber-400/60;
+}
+.work-chip-overdue {
+  @apply border-rose-400/50 bg-rose-500/10 text-rose-600 dark:text-rose-300;
+}
+.work-chip-done {
+  @apply border-emerald-400/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300;
+}
+.work-pct {
+  @apply inline-flex min-w-[2.9rem] shrink-0 items-center justify-center rounded-full bg-amber-500/10 px-2 py-1 text-[11px] font-extrabold text-amber-700 dark:text-amber-300;
+}
+.work-action {
+  @apply rounded-lg px-2 py-1 text-[11px] font-bold text-muted-foreground transition hover:bg-muted hover:text-foreground;
+}
+.work-check {
+  @apply mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-transparent transition;
+}
+.work-check:hover {
+  @apply border-amber-400/70;
+}
+.work-check-done {
+  @apply border-amber-500 bg-amber-500 text-white;
+}
+.work-field-label {
+  @apply text-[11px] font-bold text-muted-foreground;
+}
+.work-quick-pct {
+  @apply rounded-full border border-border/60 px-2 py-0.5 text-[10px] font-bold text-muted-foreground;
+}
+.work-quick-pct-active {
+  @apply border-amber-400/60 bg-amber-500/10 text-amber-700 dark:text-amber-300;
+}
+:deep(.repeat-notify .preset),
+:deep(.repeat-notify .custom-number),
+:deep(.repeat-notify .custom-unit) {
+  @apply rounded-xl border border-border bg-surface px-2 py-1.5 text-xs;
+}
+</style>

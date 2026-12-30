@@ -282,6 +282,11 @@ func createReminder(db *gorm.DB, userID uint, in SaveReminderInput) (ReminderDTO
 	if err := validateReminderInput(&in); err != nil {
 		return ReminderDTO{}, err
 	}
+	// 工作提醒只能走 work.go 的创建路径（需要父子关系与进度字段）；
+	// 普通新建接口即使传 kind=work 也不允许，避免建出没有归属的工作项。
+	if in.Kind == KindWork {
+		return ReminderDTO{}, errors.New("请在「工作提醒」页面新建主任务或子任务")
+	}
 	var created Reminder
 	err := db.Transaction(func(tx *gorm.DB) error {
 		// 记事一律落到「记事本」栏目：它是侧栏里的固定栏目（见 note_bucket.go），
@@ -445,6 +450,14 @@ func updateReminder(db *gorm.DB, userID, reminderID uint, in SaveReminderInput) 
 		}
 		if in.Version > 0 && existing.Version != in.Version {
 			return errVersionConflict
+		}
+		// 工作提醒的父子关系与进度不走普通编辑接口：这里强制保持 kind=work，
+		// 旧客户端即使传 task 也只能改标题/备注/提醒时间，不会把它变成普通任务。
+		if existing.Kind == KindWork {
+			in.Kind = KindWork
+			in.ListID = existing.ListID
+		} else if in.Kind == KindWork {
+			return errors.New("请在「工作提醒」页面新建主任务或子任务")
 		}
 		// 改成记事就挪进「记事本」栏目（与新建记事同一口径）；改回任务时留在原清单。
 		if in.Kind == KindNote {
@@ -783,6 +796,8 @@ func listReminders(db *gorm.DB, userID uint, view, query string, listIDs []uint,
 	// 「信用卡账单」栏目被后台关掉时，它自动生成的账单日/还款日提醒也不出现在这里
 	// （栏目本身、卡片与金额都还在，重新打开偏好就回来）。
 	q = excludeHiddenCardReminders(q, hiddenFeatureListIDs(db, userID))
+	// 工作提醒有自己的固定页面，不混进待办/计划/全部/清单等普通视图。
+	q = excludeWorkReminders(q)
 	now := time.Now()
 	loc, _ := time.LoadLocation("Asia/Shanghai")
 	localNow := now.In(loc)
@@ -1461,6 +1476,7 @@ func listCompletedHistory(db *gorm.DB, userID uint, rng CompletedRange, query st
 	var history []Completion
 	hq := db.Where("user_id = ?", userID)
 	hq = excludeHiddenCardCompletions(hq, db, hiddenFeatureListIDs(db, userID))
+	hq = excludeWorkCompletions(hq)
 	if rng.Start != nil {
 		hq = hq.Where(tsUTC("completed_at")+" >= datetime(?)", sqlTimeArg(*rng.Start))
 	}
@@ -1479,6 +1495,7 @@ func listCompletedHistory(db *gorm.DB, userID uint, rng CompletedRange, query st
 	var rows []Reminder
 	rq := db.Where("user_id = ? AND deleted_at IS NULL AND completed_at IS NOT NULL", userID)
 	rq = excludeHiddenCardReminders(rq, hiddenFeatureListIDs(db, userID))
+	rq = excludeWorkReminders(rq)
 	if rng.Start != nil {
 		rq = rq.Where(tsUTC("completed_at")+" >= datetime(?)", sqlTimeArg(*rng.Start))
 	}
@@ -1722,6 +1739,7 @@ func listCalendarItems(db *gorm.DB, userID uint, from, to time.Time, listIDs []u
 		KindTask, sqlTimeArg(to), sqlTimeArg(from),
 		KindNote, sqlTimeArg(from), sqlTimeArg(to))
 	q = excludeHiddenCardReminders(q, hiddenFeatureListIDs(db, userID))
+	q = excludeWorkReminders(q)
 	if len(listIDs) > 0 {
 		q = q.Where("list_id IN ?", listIDs)
 	}

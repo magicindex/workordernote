@@ -63,6 +63,9 @@ export const useAuthStore = defineStore('auth', () => {
   // 「养车录」固定页面：与课程表同一套个人偏好（carlog_enabled），默认开。
   // 关掉只隐藏侧栏入口与页面数据不动。
   const carlogEnabled = ref(true)
+  // 「工作提醒」固定页面：主任务下挂子任务，每个子任务单独设置提醒时间/进度/重复周期。
+  // 与养车录同一套个人偏好（work_reminder_enabled），默认开，关掉只隐藏入口、数据保留。
+  const workReminderEnabled = ref(true)
   // 「提醒@他」页面（用户 2026-10-13）：多人之间互相推提醒。
   // **这个不是个人偏好，是管理员的后台系统偏好**（nudge_enabled，一个实例一份）：
   // 关掉后侧栏入口与页面一起隐藏，已经发出去的提醒数据保留。
@@ -132,6 +135,7 @@ export const useAuthStore = defineStore('auth', () => {
     ceremonyEnabled.value = configs.ceremony_enabled !== 'false'
     timetableEnabled.value = configs.timetable_enabled === 'true'
     carlogEnabled.value = configs.carlog_enabled !== 'false'
+    workReminderEnabled.value = configs.work_reminder_enabled !== 'false'
     nudgeEnabled.value = configs.nudge_enabled !== 'false'
     // 0 是有效值（不重复），不能再用 `|| 10` 把 0 吞掉。
     const notifyRaw = configs.reminder_notify_minutes
@@ -373,6 +377,10 @@ export const useAuthStore = defineStore('auth', () => {
     carlogEnabled.value = on
   }
 
+  function setWorkReminderEnabled(on: boolean) {
+    workReminderEnabled.value = on
+  }
+
   function setNudgeEnabled(on: boolean) {
     nudgeEnabled.value = on
   }
@@ -386,5 +394,6 @@ export const useAuthStore = defineStore('auth', () => {
     ceremonyEnabled, setCeremonyEnabled, nudgeEnabled, setNudgeEnabled, reloadBootstrap,
     timetableEnabled, setTimetableEnabled,
     carlogEnabled, setCarlogEnabled,
+    workReminderEnabled, setWorkReminderEnabled,
     reminderNotifyMinutes, reminderAckMinutes, reminderOverdueTime, setReminderFrequencies, setupRequired, siteTitle, servicePort, fnosGatewayEntry, fnosApp, sessionSource, followsFnOSSession, isAuthenticated, isAdmin, init, resetInit, setToken, setUser, endSession, logout, dropIfFnOSSessionGone, checkSetupRequired }
 })

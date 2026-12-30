@@ -138,8 +138,13 @@ func buildSyncSnapshot(db *gorm.DB) (syncSnapshot, error) {
 	if err != nil {
 		return snap, err
 	}
+	reminderUID := make(map[uint]string, len(reminders))
+	for _, r := range reminders {
+		reminderUID[r.ID] = r.SyncUID
+	}
 	snap.Reminders = make([]syncReminder, 0, len(reminders))
 	for _, r := range reminders {
+		progress := r.Progress
 		snap.Reminders = append(snap.Reminders, syncReminder{
 			UID:                 r.SyncUID,
 			Owner:               users[r.UserID],
@@ -152,6 +157,8 @@ func buildSyncSnapshot(db *gorm.DB) (syncSnapshot, error) {
 			CardRole:            r.CardRole,
 			CardUID:             cardUID[r.CardID],
 			Kind:                r.Kind,
+			ParentUID:           reminderUID[r.ParentID],
+			Progress:            &progress,
 			Priority:            r.Priority,
 			DueAt:               r.DueAt,
 			AllDay:              r.AllDay,
@@ -183,10 +190,6 @@ func buildSyncSnapshot(db *gorm.DB) (syncSnapshot, error) {
 	var completions []Completion
 	if err := db.Unscoped().Find(&completions).Error; err != nil {
 		return snap, err
-	}
-	reminderUID := make(map[uint]string, len(reminders))
-	for _, r := range reminders {
-		reminderUID[r.ID] = r.SyncUID
 	}
 	snap.Completions = make([]syncCompletion, 0, len(completions))
 	for _, c := range completions {

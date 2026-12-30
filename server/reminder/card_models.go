@@ -15,6 +15,7 @@ const (
 	listTemplateCard     = "credit_card"
 	listTemplateNote     = "notebook"
 	listTemplateCeremony = "ceremony"
+	listTemplateWork     = "work"
 )
 
 // normalizeListTemplate 把「系统栏目」的模板名规范化。
@@ -32,6 +33,9 @@ func normalizeListTemplate(t string) string {
 	}
 	if strings.EqualFold(trimmed, listTemplateCeremony) {
 		return listTemplateCeremony
+	}
+	if strings.EqualFold(trimmed, listTemplateWork) {
+		return listTemplateWork
 	}
 	return listTemplateGeneral
 }

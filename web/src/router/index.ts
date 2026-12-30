@@ -54,6 +54,9 @@ const router = createRouter({
         // 「养车录」：车辆保养、维修、改装、审车、保险等记录与花费的固定页面；
         // 入口随个人偏好 carlog_enabled 显示（默认开）。
         { path: 'carlog', name: 'CarLog', component: () => import('../views/CarLogView.vue'), meta: { title: '养车录' } },
+        // 「工作提醒」：主任务下挂子任务，每个子任务单独设置提醒时间、完成进度与重复周期；
+        // 只有单主任务时提醒时间与周期设在主任务上。入口随个人偏好 work_reminder_enabled 显示。
+        { path: 'work', name: 'WorkReminder', component: () => import('../views/WorkReminderView.vue'), meta: { title: '工作提醒' } },
         { path: 'nudges', name: 'Nudges', component: () => import('../views/NudgeView.vue'), meta: { title: '提醒@他' } },
         { path: 'notifications', name: 'Notifications', component: () => import('../views/NotificationsView.vue'), meta: { title: '通知中心' } },
         { path: 'channels', name: 'Channels', component: () => import('../views/ChannelsView.vue'), meta: { title: '通知方式' } },
