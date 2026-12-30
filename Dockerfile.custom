@@ -89,7 +89,7 @@ COPY --from=frontend-builder /app/web/dist ./static/dist
 # 一起放进镜像（/app/LICENSE、/app/NOTICE），不依赖仓库或宿主机是否可见。
 COPY LICENSE ./LICENSE
 COPY NOTICE ./NOTICE
-RUN mkdir -p /app/data && chown -R appuser:appuser /app
+RUN mkdir -p /app/data && chown -R appuser:appuser /app && chmod -R a+rX /app
 USER appuser
 EXPOSE 8906
 VOLUME ["/app/data"]
