@@ -139,9 +139,15 @@
                 :data-nav-ceremony="item.key === 'ceremony' ? '' : undefined"
                 :data-nav-nudges="item.key === 'nudges' ? '' : undefined"
                 :title="railActive ? item.label : item.title"
+                @contextmenu.prevent.stop="openSystemMenu(item, $event)"
+                @touchstart.passive="onSystemTouchStart(item, $event)"
+                @touchmove.passive="cancelSystemLongPress"
+                @touchend="cancelSystemLongPress"
+                @touchcancel="cancelSystemLongPress"
+                @click.capture="onSystemItemClick"
                 @click="systemOpen = false; mobileOpen = false"
               >
-                <span class="nav-symbol h-5 w-5" :class="item.tone" v-html="item.icon"></span>
+                <span class="nav-symbol h-5 w-5" :class="item.tone" :data-system-icon-key="item.iconKey" v-html="item.icon"></span>
                 <span class="flex-1">{{ item.label }}</span>
                 <span v-if="item.count" class="nav-count">{{ item.count }}</span>
               </RouterLink>
@@ -198,9 +204,15 @@
             :data-nav-ceremony="item.key === 'ceremony' ? '' : undefined"
             :data-nav-nudges="item.key === 'nudges' ? '' : undefined"
             :title="railActive ? item.label : item.title"
+            @contextmenu.prevent.stop="openSystemMenu(item, $event)"
+            @touchstart.passive="onSystemTouchStart(item, $event)"
+            @touchmove.passive="cancelSystemLongPress"
+            @touchend="cancelSystemLongPress"
+            @touchcancel="cancelSystemLongPress"
+            @click.capture="onSystemItemClick"
             @click="mobileOpen = false"
           >
-            <span class="nav-symbol h-5 w-5" :class="item.tone" v-html="item.icon"></span>
+            <span class="nav-symbol h-5 w-5" :class="item.tone" :data-system-icon-key="item.iconKey" v-html="item.icon"></span>
             <span class="flex-1">{{ item.label }}</span>
             <span v-if="item.count" class="nav-count">{{ item.count }}</span>
           </RouterLink>
@@ -743,6 +755,53 @@
       @select="onListMenuSelect"
     />
 
+    <!-- 系统清单栏目的右键 / 长按菜单：更换图标、重命名 -->
+    <ContextMenu
+      v-model:open="systemMenu.open"
+      :x="systemMenu.x"
+      :y="systemMenu.y"
+      :heading="systemMenu.item?.label || ''"
+      :items="systemMenuItems"
+      @select="onSystemMenuSelect"
+    />
+
+    <!-- 重命名系统栏目：只改侧栏 / 手机清单显示名 -->
+    <Modal v-model="systemRename.open" title="重命名栏目">
+      <form class="space-y-4" @submit.prevent="saveSystemRename">
+        <label class="block">
+          <span class="text-xs font-bold text-foreground">显示名称</span>
+          <input
+            ref="systemRenameInput"
+            v-model="systemRename.draft"
+            class="input-field mt-1.5 !py-2"
+            maxlength="40"
+            placeholder="栏目名称"
+            data-system-rename-input
+          />
+        </label>
+        <p class="text-[11px] leading-5 text-muted-foreground">
+          只改侧栏和手机清单里的显示名称；默认名称是「{{ systemRename.defaultLabel }}」。留空或改回默认名称即可恢复默认。
+        </p>
+        <p v-if="systemRename.error" class="text-xs font-semibold text-destructive" data-system-rename-error>{{ systemRename.error }}</p>
+        <div class="flex justify-end gap-2 border-t border-border/70 pt-3">
+          <button type="button" class="btn-secondary !h-9 !px-4 text-xs" data-system-rename-default @click="resetSystemRename">恢复默认</button>
+          <button type="button" class="btn-secondary !h-9 !px-4 text-xs" @click="systemRename.open = false">取消</button>
+          <button type="submit" class="btn-primary !h-9 !px-5 text-xs" :disabled="systemRename.saving" data-system-rename-save>
+            {{ systemRename.saving ? '保存中…' : '保存' }}
+          </button>
+        </div>
+      </form>
+    </Modal>
+
+    <!-- 系统栏目图标选择（通用图标库） -->
+    <IconPickerDialog
+      v-model="systemIconPicker.open"
+      :current="systemIconPicker.current"
+      :default-icon="systemIconPicker.defaultIcon"
+      :target-name="systemIconPicker.label"
+      @select="saveSystemIcon"
+    />
+
     <!-- 删除清单的确认浮层（与提醒删除同一套） -->
     <ConfirmDialog
       v-model="deleteListVisible"
@@ -847,7 +906,9 @@ import { useAssistantStore } from '../stores/assistant'
 import Modal from '../components/Modal.vue'
 import ListCreateDialog from '../components/ListCreateDialog.vue'
 import ListIcon from '../components/ListIcon.vue'
+import IconPickerDialog from '../components/IconPickerDialog.vue'
 import { LIST_ICONS, listIconSvg } from '../utils/list-icons'
+import { SYSTEM_NAV_DEFAULT_ICONS, SYSTEM_NAV_DEFAULT_LABELS, parseSystemNavMap, systemNavIconKey, systemNavLabel } from '../utils/system-nav'
 import ContextMenu from '../components/ContextMenu.vue'
 import { isNarrowNow, useIsNarrow } from '../utils/use-narrow'
 import type { ContextMenuItem } from '../components/ContextMenu.vue'
@@ -1095,6 +1156,8 @@ async function loadSidebarOrder() {
     const style = String(res.data?.data?.assistant_entry_style || 'topbar')
     assistantEntryStyle.value = style === 'floating' ? 'floating' : 'topbar'
     systemPlacement.value = parseSystemPlacement(String(res.data?.data?.system_list_placement || ''))
+    authStore.setSystemListIcons(parseSystemNavMap(res.data?.data?.system_list_icons))
+    authStore.setSystemListNames(parseSystemNavMap(res.data?.data?.system_list_names))
     const cfg = res.data?.data || {}
     const legacyTone = String(cfg.page_bg_tone ?? '')
     const legacyManual = legacyTone !== '' && Number(legacyTone) !== 0
@@ -1147,43 +1210,75 @@ function parseSystemPlacement(raw: string): Record<SystemItemKey, 'system' | 'my
   } catch { /* 坏数据按默认折叠处理 */ }
   return next
 }
-const systemIcons = {
-  timetable: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="4" y="5" width="16" height="15" rx="2.5" stroke-width="1.7"/><path d="M4 10h16M9 3.5v3M15 3.5v3M8.5 14h2M13.5 14h2M8.5 17h2" stroke-width="1.7" stroke-linecap="round"/></svg>',
-  carlog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 15v-2.6L6.6 8h10.8L19 12.4V15" stroke-width="1.7" stroke-linejoin="round"/><path d="M3.5 15h17v2.5H17V16H7v1.5H3.5V15Z" stroke-width="1.7" stroke-linejoin="round"/><path d="M6.8 8 6 5.5h5.2M17.2 8l.8-2.5h-3" stroke-width="1.7" stroke-linecap="round"/><path d="M7.4 12.3h9.2" stroke-width="1.7" stroke-linecap="round"/></svg>',
-  cards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="6" width="18" height="12" rx="2.5" stroke-width="1.7"/><path d="M3 10h18M6.5 14h4" stroke-width="1.7" stroke-linecap="round"/></svg>',
-  notebook: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="6" y="3.5" width="13.5" height="17" rx="2.5" stroke-width="1.7"/><path d="M6 8h2.2M6 12h2.2M6 16h2.2" stroke-width="1.7" stroke-linecap="round"/><path d="M12.5 3.5v6.4l2.4-1.5 2.4 1.5V3.5" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  ceremony: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l2.4 5.2 5.6.7-4.1 3.9 1.1 5.6-5-2.8-5 2.8 1.1-5.6L4 8.9l5.6-.7L12 3Z" stroke-width="1.7" stroke-linejoin="round"/></svg>',
-  nudges: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M15.5 8.5a3.5 3.5 0 1 0-7 0c0 4-2 4-2 5.5h11c0-1.5-2-1.5-2-5.5Z" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.5 17a1.6 1.6 0 0 0 3 0" stroke-width="1.7" stroke-linecap="round"/><circle cx="18.5" cy="6.5" r="3.2" fill="currentColor" stroke="none"/></svg>',
+interface SystemNavItem {
+  key: SystemItemKey
+  to: string
+  label: string
+  defaultLabel: string
+  title: string
+  count: number
+  tone: string
+  icon: string
+  iconKey: string
 }
-const allSystemItems = computed(() => {
-  const items: { key: string; to: string; label: string; title: string; count: number; tone: string; icon: string }[] = []
+
+const systemMenu = reactive<{ open: boolean; x: number; y: number; item: SystemNavItem | null }>({
+  open: false, x: 0, y: 0, item: null,
+})
+const systemMenuItems: ContextMenuItem[] = [
+  {
+    key: 'icon', label: '更换图标',
+    icon: '<svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6" stroke-width="1.7"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6" stroke-width="1.7"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6" stroke-width="1.7"/><path d="M17 14v6m-3-3h6" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  },
+  {
+    key: 'rename', label: '重命名',
+    icon: '<svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><path d="M4 7h10M4 12h16M4 17h7" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  },
+]
+const systemIconPicker = reactive<{ open: boolean; key: SystemItemKey | ''; label: string; current: string; defaultIcon: string }>({
+  open: false, key: '', label: '', current: 'workplan', defaultIcon: 'workplan',
+})
+const systemRename = reactive<{ open: boolean; key: SystemItemKey | ''; defaultLabel: string; draft: string; saving: boolean; error: string }>({
+  open: false, key: '', defaultLabel: '', draft: '', saving: false, error: '',
+})
+const systemRenameInput = ref<HTMLInputElement | null>(null)
+
+const allSystemItems = computed<SystemNavItem[]>(() => {
+  const items: SystemNavItem[] = []
   const find = (t: string) => lists.value.find((l) => String(l.template || 'general') === t)
+  const add = (key: SystemItemKey, to: string, title: string, count: number, tone: string) => {
+    const defaultLabel = SYSTEM_NAV_DEFAULT_LABELS[key]
+    const label = systemNavLabel(key, authStore.systemListNames)
+    const iconKey = systemNavIconKey(key, authStore.systemListIcons, authStore.workReminderIcon)
+    const displayTitle = label !== defaultLabel && title.startsWith(defaultLabel) ? label + title.slice(defaultLabel.length) : title
+    items.push({ key, to, label, defaultLabel, title: displayTitle, count, tone, icon: listIconSvg(iconKey), iconKey })
+  }
   if (authStore.timetableEnabled) {
-    items.push({ key: 'timetable', to: '/admin/timetable', label: '课程表', title: '课程表：按周几排课', count: 0, tone: 'bg-violet-500/12 text-violet-500', icon: systemIcons.timetable })
+    add('timetable', '/admin/timetable', '课程表：按周几排课', 0, 'bg-violet-500/12 text-violet-500')
   }
   if (authStore.carlogEnabled) {
-    items.push({ key: 'carlog', to: '/admin/carlog', label: '养车录', title: '养车录：保养、维修、改装、审车、保险等记录与花费', count: 0, tone: 'bg-teal-500/12 text-teal-600 dark:text-teal-400', icon: systemIcons.carlog })
+    add('carlog', '/admin/carlog', '养车录：保养、维修、改装、审车、保险等记录与花费', 0, 'bg-teal-500/12 text-teal-600 dark:text-teal-400')
   }
   if (authStore.workReminderEnabled) {
-    items.push({ key: 'work', to: '/admin/work', label: '工作提醒', title: '工作提醒：统一维护本职工作清单，对各项工作配置时间，到期准时提醒', count: 0, tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-300', icon: listIconSvg(authStore.workReminderIcon) })
+    add('work', '/admin/work', '工作提醒：统一维护本职工作清单，对各项工作配置时间，到期准时提醒', 0, 'bg-amber-500/10 text-amber-600 dark:text-amber-300')
   }
   if (authStore.creditCardEnabled && cardBucket.value) {
-    items.push({ key: 'cards', to: `/admin/list/${cardBucket.value.id}`, label: '信用卡账单', title: '信用卡账单：卡片、账单日与还款提醒', count: cardBucket.value.card_count || 0, tone: 'bg-brand-500/12 text-brand-500', icon: systemIcons.cards })
+    add('cards', `/admin/list/${cardBucket.value.id}`, '信用卡账单：卡片、账单日与还款提醒', cardBucket.value.card_count || 0, 'bg-brand-500/12 text-brand-500')
   }
   const notebook = find('notebook')
   if (authStore.notebookEnabled && notebook) {
-    items.push({ key: 'notebook', to: `/admin/list/${notebook.id}`, label: '随手记事本', title: '随手记事本：新建的记事都收在这里', count: notebook.open_count || 0, tone: 'bg-emerald-500/12 text-emerald-500', icon: systemIcons.notebook })
+    add('notebook', `/admin/list/${notebook.id}`, '随手记事本：新建的记事都收在这里', notebook.open_count || 0, 'bg-emerald-500/12 text-emerald-500')
   }
   const ceremony = find('ceremony')
   if (authStore.ceremonyEnabled && ceremony) {
-    items.push({ key: 'ceremony', to: `/admin/list/${ceremony.id}`, label: '人生要有仪式感', title: '人生要有仪式感：倒计时与纪念日', count: ceremony.open_count || 0, tone: 'bg-rose-500/10 text-rose-500', icon: systemIcons.ceremony })
+    add('ceremony', `/admin/list/${ceremony.id}`, '人生要有仪式感：倒计时与纪念日', ceremony.open_count || 0, 'bg-rose-500/10 text-rose-500')
   }
   if (authStore.nudgeEnabled) {
-    items.push({ key: 'nudges', to: '/admin/nudges', label: '提醒@他', title: '提醒@他：给别的用户推提醒', count: summary.value.nudge_pending || 0, tone: 'bg-sky-500/12 text-sky-500', icon: systemIcons.nudges })
+    add('nudges', '/admin/nudges', '提醒@他：给别的用户推提醒', summary.value.nudge_pending || 0, 'bg-sky-500/12 text-sky-500')
   }
   return items
 })
-const systemNavItems = computed(() => allSystemItems.value.filter((item) => systemPlacement.value[item.key as SystemItemKey] !== 'my'))
+const systemNavItems = computed(() => allSystemItems.value.filter((item) => systemPlacement.value[item.key] !== 'my'))
 const independentSystemItems = computed(() => allSystemItems.value.filter((item) => systemPlacement.value[item.key as SystemItemKey] === 'my'))
 // 手机「清单」弹层是全部清单总入口：系统栏目即使收进二级菜单也要在这里出现（课程表/提醒@他另有固定入口，不重复）。
 const systemSheetItems = computed(() => allSystemItems.value.filter((item) => item.key !== 'timetable' && item.key !== 'nudges'))
@@ -1204,8 +1299,137 @@ function toggleSystemMenu() {
   }
   systemOpen.value = !systemOpen.value
 }
+function openSystemMenu(item: SystemNavItem, event: Pick<MouseEvent, 'clientX' | 'clientY'>) {
+  systemMenu.x = event.clientX || 0
+  systemMenu.y = event.clientY || 0
+  systemMenu.item = item
+  systemMenu.open = true
+}
+
+function onSystemMenuSelect(key: string) {
+  const item = systemMenu.item
+  if (!item) return
+  if (key === 'icon') openSystemIconPicker(item)
+  else if (key === 'rename') openSystemRename(item)
+}
+
+function openSystemIconPicker(item: SystemNavItem) {
+  systemIconPicker.key = item.key
+  systemIconPicker.label = item.label
+  systemIconPicker.current = item.iconKey
+  systemIconPicker.defaultIcon = SYSTEM_NAV_DEFAULT_ICONS[item.key] || 'list'
+  systemIconPicker.open = true
+}
+
+async function saveSystemIcon(icon: string) {
+  const key = systemIconPicker.key
+  if (!icon || !key) return
+  try {
+    if (key === 'work') {
+      const res = await updateConfig('work_reminder_icon', icon)
+      if (res.data?.code !== 0) throw new Error(res.data?.message || '更换图标失败')
+      authStore.setWorkReminderIcon(icon)
+      window.dispatchEvent(new CustomEvent('config-changed', { detail: { key: 'work_reminder_icon', value: icon } }))
+    } else {
+      const next = { ...authStore.systemListIcons }
+      const def = SYSTEM_NAV_DEFAULT_ICONS[key] || 'list'
+      if (icon === def) delete next[key]
+      else next[key] = icon
+      const value = JSON.stringify(next)
+      const res = await updateConfig('system_list_icons', value)
+      if (res.data?.code !== 0) throw new Error(res.data?.message || '更换图标失败')
+      authStore.setSystemListIcons(next)
+      window.dispatchEvent(new CustomEvent('config-changed', { detail: { key: 'system_list_icons', value } }))
+    }
+    realtimeToast.value = '图标已更换'
+  } catch (err: any) {
+    realtimeToast.value = err?.response?.data?.message || err?.message || '更换图标失败'
+  } finally {
+    systemIconPicker.open = false
+  }
+}
+
+function openSystemRename(item: SystemNavItem) {
+  systemRename.key = item.key
+  systemRename.defaultLabel = item.defaultLabel
+  systemRename.draft = item.label
+  systemRename.error = ''
+  systemRename.open = true
+}
+
+async function saveSystemRename() {
+  if (systemRename.saving || !systemRename.key) return
+  const key = systemRename.key
+  const name = systemRename.draft.trim()
+  const next = { ...authStore.systemListNames }
+  if (!name || name === systemRename.defaultLabel) delete next[key]
+  else next[key] = name
+  systemRename.saving = true
+  systemRename.error = ''
+  try {
+    const value = JSON.stringify(next)
+    const res = await updateConfig('system_list_names', value)
+    if (res.data?.code !== 0) throw new Error(res.data?.message || '重命名失败')
+    authStore.setSystemListNames(next)
+    window.dispatchEvent(new CustomEvent('config-changed', { detail: { key: 'system_list_names', value } }))
+    systemRename.open = false
+    realtimeToast.value = '已重命名'
+  } catch (err: any) {
+    systemRename.error = err?.response?.data?.message || err?.message || '重命名失败'
+  } finally {
+    systemRename.saving = false
+  }
+}
+
+function resetSystemRename() {
+  systemRename.draft = systemRename.defaultLabel
+  void saveSystemRename()
+}
+
+watch(() => systemRename.open, async (open) => {
+  if (!open) return
+  await nextTick()
+  window.setTimeout(() => {
+    systemRenameInput.value?.focus()
+    systemRenameInput.value?.select()
+  }, 60)
+})
+
+let systemPressTimer: ReturnType<typeof setTimeout> | null = null
+let suppressSystemClick = false
+
+function onSystemTouchStart(item: SystemNavItem, event: TouchEvent) {
+  cancelSystemLongPress()
+  const touch = event.touches[0]
+  if (!touch) return
+  const point = { clientX: touch.clientX, clientY: touch.clientY }
+  systemPressTimer = setTimeout(() => {
+    systemPressTimer = null
+    suppressSystemClick = true
+    openSystemMenu(item, point)
+    setTimeout(() => { suppressSystemClick = false }, 700)
+  }, 550)
+}
+
+function cancelSystemLongPress() {
+  if (systemPressTimer) {
+    clearTimeout(systemPressTimer)
+    systemPressTimer = null
+  }
+}
+
+function onSystemItemClick(event: MouseEvent) {
+  if (!suppressSystemClick) return
+  suppressSystemClick = false
+  event.preventDefault()
+  // 监听器就在 RouterLink 自身上，stopPropagation 拦不住同元素的跳转监听；
+  // 长按刚打开菜单时用 stopImmediatePropagation 把随后的 click 整条吃掉。
+  event.stopImmediatePropagation()
+}
 function closeSystemOnOutsideClick(event: MouseEvent) {
   if (!systemOpen.value) return
+  // 系统栏目的右键菜单/改图标/重命名还在操作时，不把「系统清单」这一层收掉。
+  if (systemMenu.open || systemIconPicker.open || systemRename.open) return
   const el = systemMenuRef.value
   if (el && !el.contains(event.target as Node)) systemOpen.value = false
 }
@@ -1410,6 +1634,18 @@ function onConfigChanged(event: Event) {
   }
   if (detail?.key === 'system_list_placement') {
     systemPlacement.value = parseSystemPlacement(String(detail.value || ''))
+    return
+  }
+  if (detail?.key === 'system_list_icons') {
+    authStore.setSystemListIcons(parseSystemNavMap(String(detail.value || '{}')))
+    return
+  }
+  if (detail?.key === 'system_list_names') {
+    authStore.setSystemListNames(parseSystemNavMap(String(detail.value || '{}')))
+    return
+  }
+  if (detail?.key === 'work_reminder_icon') {
+    authStore.setWorkReminderIcon(String(detail.value || 'workplan'))
     return
   }
   if (detail?.key === 'page_bg_tone_light') {

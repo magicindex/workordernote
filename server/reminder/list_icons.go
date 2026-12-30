@@ -43,7 +43,20 @@ var listIconDefs = []struct {
 	{Key: "pet", Label: "宠物"},
 	{Key: "clock", Label: "定时"},
 	{Key: "calendar", Label: "日程"},
+	{Key: "timetable", Label: "课程表"},
 	{Key: "fire", Label: "紧急"},
+	{Key: "lantern", Label: "灯笼"},
+	{Key: "firework", Label: "烟花"},
+	{Key: "moon", Label: "月亮"},
+	{Key: "zongzi", Label: "粽子"},
+	{Key: "heart", Label: "爱心"},
+	{Key: "tree", Label: "圣诞树"},
+	{Key: "rings", Label: "对戒"},
+	{Key: "flower", Label: "花"},
+	{Key: "grad", Label: "毕业"},
+	{Key: "baby", Label: "宝宝"},
+	{Key: "party", Label: "派对"},
+	{Key: "bell", Label: "提醒"},
 }
 
 // listIconKeys 返回全部图标 key（顺序与前端 LIST_ICONS 一致）。

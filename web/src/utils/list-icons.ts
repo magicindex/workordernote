@@ -64,6 +64,7 @@ export const LIST_ICONS: ListIcon[] = [
   { key: 'grad', label: '毕业', body: '<path d="m3 9 9-4 9 4-9 4-9-4Z"/><path d="M7 11v4c0 1.7 2.2 3 5 3s5-1.3 5-3v-4M21 9v5"/>' },
   { key: 'baby', label: '宝宝', body: '<circle cx="12" cy="12" r="8"/><path d="M9 10h.01M15 10h.01M9.5 15c1.5 1 3.5 1 5 0M12 4c0-1 .7-1.5 1.5-1.5"/>' },
   { key: 'party', label: '派对', body: '<path d="M4 20l4-10 6 6-10 4Z"/><path d="M13 4v3M18 6l-2 2M20 12h-3M16 18l-2-2"/>' },
+  { key: 'bell', label: '提醒', body: '<path d="M15.5 8.5a3.5 3.5 0 1 0-7 0c0 4-2 4-2 5.5h11c0-1.5-2-1.5-2-5.5Z"/><path d="M10.5 17a1.6 1.6 0 0 0 3 0"/><circle cx="18.5" cy="6.5" r="3.2" fill="currentColor" stroke="none"/>' },
 ]
 
 const ICON_MAP = new Map(LIST_ICONS.map((icon) => [icon.key, icon]))

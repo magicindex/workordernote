@@ -509,3 +509,39 @@ func TestWorkMainRangeConstrainsChildDue(t *testing.T) {
 		t.Fatal("结束日期早于开始日期应拒绝")
 	}
 }
+
+func TestListIconsMatchGeneralLibraryAndSystemListConfigs(t *testing.T) {
+	want := []string{
+		"list", "card", "notebook", "ceremony", "cake", "check", "star", "flag", "work", "workplan",
+		"meet", "study", "book", "idea", "home", "money", "cart", "health", "sport", "travel",
+		"car", "phone", "mail", "repair", "camera", "music", "gift", "pet", "clock", "calendar",
+		"timetable", "fire", "lantern", "firework", "moon", "zongzi", "heart", "tree", "rings",
+		"flower", "grad", "baby", "party", "bell",
+	}
+	got := listIconKeys()
+	if len(got) != len(want) {
+		t.Fatalf("图标白名单数量 = %d, want %d: %v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("图标白名单第 %d 个 = %q, want %q", i, got[i], want[i])
+		}
+	}
+	for _, key := range []string{"workplan", "timetable", "bell"} {
+		if !validListIcon(key) {
+			t.Fatalf("图标库 key %q 应被后端接受", key)
+		}
+	}
+	for _, key := range []string{"system_list_icons", "system_list_names"} {
+		def, ok := sysconfig.GetConfigDef(key)
+		if !ok {
+			t.Fatalf("%s 没有注册", key)
+		}
+		if def.Scope != sysconfig.ScopeUser || def.Type != sysconfig.TypeString || !def.Public || def.Default != "{}" {
+			t.Fatalf("%s 配置定义不符: %+v", key, def)
+		}
+		if err := sysconfig.Validate(def, `{"work":"star"}`); err != nil {
+			t.Fatalf("%s 应接受 JSON 字符串: %v", key, err)
+		}
+	}
+}

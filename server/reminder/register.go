@@ -220,6 +220,18 @@ func init() {
 		Group: "work_reminder", Label: "工作提醒图标",
 		Description: "侧栏、手机清单与工作提醒页面共用的图标；可随时更换（默认「工作提醒」专用图标）",
 	})
+	// 系统清单各栏目的自定义图标/名称：JSON 映射，键为 timetable/carlog/work/cards/notebook/ceremony/nudges。
+	// 只影响侧栏与手机清单显示；图标值统一走 listIconKeys 这套通用图标库。
+	sysconfig.RegisterConfig(sysconfig.ConfigDef{
+		Key: "system_list_icons", Scope: sysconfig.ScopeUser, Type: sysconfig.TypeString,
+		Default: "{}", Public: true, Group: "system_lists", Label: "系统栏目图标",
+		Description: "系统清单各栏目的图标（JSON，key 为栏目，value 为图标库 key）；不填使用默认图标",
+	})
+	sysconfig.RegisterConfig(sysconfig.ConfigDef{
+		Key: "system_list_names", Scope: sysconfig.ScopeUser, Type: sysconfig.TypeString,
+		Default: "{}", Public: true, Group: "system_lists", Label: "系统栏目名称",
+		Description: "系统清单各栏目的自定义名称（JSON，key 为栏目，value 留空使用默认名称）",
+	})
 	sysconfig.RegisterConfig(sysconfig.ConfigDef{
 		Key: "reminder_default_channels", Scope: sysconfig.ScopeUser, Type: sysconfig.TypeString,
 		Default: "inapp", Group: "reminder", Label: "默认提醒渠道",

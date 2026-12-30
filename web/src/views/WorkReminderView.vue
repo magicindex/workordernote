@@ -438,6 +438,7 @@
     <IconPickerDialog
       v-model="iconPickerOpen"
       :current="authStore.workReminderIcon"
+      target-name="工作提醒"
       @select="saveWorkIcon"
     />
 

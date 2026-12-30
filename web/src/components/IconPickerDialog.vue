@@ -6,10 +6,10 @@
     @update:model-value="emit('update:modelValue', $event)"
   >
     <p class="text-xs leading-5 text-muted-foreground">
-      选一个图标作为「工作提醒」栏目的专用图标；侧栏、手机清单、偏好设置与工作提醒页面会一起变。
+      选一个图标作为「{{ targetName }}」的图标；侧栏、手机清单与对应页面会一起变。
     </p>
     <div class="mt-3 max-h-[56vh] overflow-y-auto pr-1">
-      <div class="grid grid-cols-5 gap-2 sm:grid-cols-8" role="radiogroup" aria-label="工作提醒图标">
+      <div class="grid grid-cols-5 gap-2 sm:grid-cols-8" role="radiogroup" :aria-label="`${targetName}图标`">
         <button
           v-for="icon in LIST_ICONS"
           :key="icon.key"
@@ -58,9 +58,12 @@ const props = withDefaults(defineProps<{
   modelValue: boolean
   current?: string
   defaultIcon?: string
+  /** 弹窗里显示的目标栏目名（工作提醒 / 课程表 / …） */
+  targetName?: string
 }>(), {
   current: 'workplan',
   defaultIcon: 'workplan',
+  targetName: '栏目',
 })
 
 const emit = defineEmits<{

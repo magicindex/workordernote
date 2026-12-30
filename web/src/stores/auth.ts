@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { parseSystemNavMap } from '../utils/system-nav'
 import { useMobileNavStore } from './mobile'
 import { ref, computed, watch } from 'vue'
 import { checkAuth, checkSetupRequired as apiCheckSetupRequired, logout as apiLogout } from '../api/auth'
@@ -69,6 +70,9 @@ export const useAuthStore = defineStore('auth', () => {
   // 「工作提醒」栏目的专用图标（work_reminder_icon，个人偏好，默认 workplan）。
   // 侧栏、手机清单、偏好里的系统栏目位置与工作提醒页面共用这一份。
   const workReminderIcon = ref('workplan')
+  // 其它系统清单栏目的自定义名称/图标（JSON 映射，只影响侧栏/手机清单显示）。
+  const systemListNames = ref<Record<string, string>>({})
+  const systemListIcons = ref<Record<string, string>>({})
   // 「提醒@他」页面（用户 2026-10-13）：多人之间互相推提醒。
   // **这个不是个人偏好，是管理员的后台系统偏好**（nudge_enabled，一个实例一份）：
   // 关掉后侧栏入口与页面一起隐藏，已经发出去的提醒数据保留。
@@ -140,6 +144,8 @@ export const useAuthStore = defineStore('auth', () => {
     carlogEnabled.value = configs.carlog_enabled !== 'false'
     workReminderEnabled.value = configs.work_reminder_enabled !== 'false'
     workReminderIcon.value = String(configs.work_reminder_icon || 'workplan')
+    systemListNames.value = parseSystemNavMap(configs.system_list_names)
+    systemListIcons.value = parseSystemNavMap(configs.system_list_icons)
     nudgeEnabled.value = configs.nudge_enabled !== 'false'
     // 0 是有效值（不重复），不能再用 `|| 10` 把 0 吞掉。
     const notifyRaw = configs.reminder_notify_minutes
@@ -389,6 +395,14 @@ export const useAuthStore = defineStore('auth', () => {
     workReminderIcon.value = String(icon || 'workplan')
   }
 
+  function setSystemListNames(next: Record<string, string>) {
+    systemListNames.value = { ...next }
+  }
+
+  function setSystemListIcons(next: Record<string, string>) {
+    systemListIcons.value = { ...next }
+  }
+
   function setNudgeEnabled(on: boolean) {
     nudgeEnabled.value = on
   }
@@ -404,5 +418,6 @@ export const useAuthStore = defineStore('auth', () => {
     carlogEnabled, setCarlogEnabled,
     workReminderEnabled, setWorkReminderEnabled,
     workReminderIcon, setWorkReminderIcon,
+    systemListNames, setSystemListNames, systemListIcons, setSystemListIcons,
     reminderNotifyMinutes, reminderAckMinutes, reminderOverdueTime, setReminderFrequencies, setupRequired, siteTitle, servicePort, fnosGatewayEntry, fnosApp, sessionSource, followsFnOSSession, isAuthenticated, isAdmin, init, resetInit, setToken, setUser, endSession, logout, dropIfFnOSSessionGone, checkSetupRequired }
 })
