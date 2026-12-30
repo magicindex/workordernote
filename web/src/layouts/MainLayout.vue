@@ -847,7 +847,7 @@ import { useAssistantStore } from '../stores/assistant'
 import Modal from '../components/Modal.vue'
 import ListCreateDialog from '../components/ListCreateDialog.vue'
 import ListIcon from '../components/ListIcon.vue'
-import { LIST_ICONS } from '../utils/list-icons'
+import { LIST_ICONS, listIconSvg } from '../utils/list-icons'
 import ContextMenu from '../components/ContextMenu.vue'
 import { isNarrowNow, useIsNarrow } from '../utils/use-narrow'
 import type { ContextMenuItem } from '../components/ContextMenu.vue'
@@ -1150,7 +1150,6 @@ function parseSystemPlacement(raw: string): Record<SystemItemKey, 'system' | 'my
 const systemIcons = {
   timetable: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="4" y="5" width="16" height="15" rx="2.5" stroke-width="1.7"/><path d="M4 10h16M9 3.5v3M15 3.5v3M8.5 14h2M13.5 14h2M8.5 17h2" stroke-width="1.7" stroke-linecap="round"/></svg>',
   carlog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 15v-2.6L6.6 8h10.8L19 12.4V15" stroke-width="1.7" stroke-linejoin="round"/><path d="M3.5 15h17v2.5H17V16H7v1.5H3.5V15Z" stroke-width="1.7" stroke-linejoin="round"/><path d="M6.8 8 6 5.5h5.2M17.2 8l.8-2.5h-3" stroke-width="1.7" stroke-linecap="round"/><path d="M7.4 12.3h9.2" stroke-width="1.7" stroke-linecap="round"/></svg>',
-  work: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M7 4.5h10a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V6A1.5 1.5 0 0 1 7 4.5Z" stroke-width="1.7"/><path d="M9 9h6M9 12.5h6M9 16h3.5" stroke-width="1.7" stroke-linecap="round"/></svg>',
   cards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="6" width="18" height="12" rx="2.5" stroke-width="1.7"/><path d="M3 10h18M6.5 14h4" stroke-width="1.7" stroke-linecap="round"/></svg>',
   notebook: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="6" y="3.5" width="13.5" height="17" rx="2.5" stroke-width="1.7"/><path d="M6 8h2.2M6 12h2.2M6 16h2.2" stroke-width="1.7" stroke-linecap="round"/><path d="M12.5 3.5v6.4l2.4-1.5 2.4 1.5V3.5" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   ceremony: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l2.4 5.2 5.6.7-4.1 3.9 1.1 5.6-5-2.8-5 2.8 1.1-5.6L4 8.9l5.6-.7L12 3Z" stroke-width="1.7" stroke-linejoin="round"/></svg>',
@@ -1166,7 +1165,7 @@ const allSystemItems = computed(() => {
     items.push({ key: 'carlog', to: '/admin/carlog', label: '养车录', title: '养车录：保养、维修、改装、审车、保险等记录与花费', count: 0, tone: 'bg-teal-500/12 text-teal-600 dark:text-teal-400', icon: systemIcons.carlog })
   }
   if (authStore.workReminderEnabled) {
-    items.push({ key: 'work', to: '/admin/work', label: '工作提醒', title: '工作提醒：主任务下挂子任务，单独设置提醒时间、进度与重复周期', count: 0, tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-300', icon: systemIcons.work })
+    items.push({ key: 'work', to: '/admin/work', label: '工作提醒', title: '工作提醒：统一维护本职工作清单，对各项工作配置时间，到期准时提醒', count: 0, tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-300', icon: listIconSvg(authStore.workReminderIcon) })
   }
   if (authStore.creditCardEnabled && cardBucket.value) {
     items.push({ key: 'cards', to: `/admin/list/${cardBucket.value.id}`, label: '信用卡账单', title: '信用卡账单：卡片、账单日与还款提醒', count: cardBucket.value.card_count || 0, tone: 'bg-brand-500/12 text-brand-500', icon: systemIcons.cards })

@@ -209,7 +209,16 @@ func init() {
 	sysconfig.RegisterConfig(sysconfig.ConfigDef{
 		Key: "work_reminder_enabled", Scope: sysconfig.ScopeUser, Type: sysconfig.TypeBool,
 		Default: "true", Public: true, Group: "features", Label: "工作提醒",
-		Description: "在侧栏「系统清单」里显示固定的「工作提醒」页面（主任务下挂子任务，每个子任务单独设置提醒时间、完成进度与重复周期）；关掉后入口隐藏，数据保留",
+		Description: "统一维护本职工作清单，对各项工作配置时间，到期准时提醒。在侧栏「系统清单」里显示固定的「工作提醒」页面（主任务下挂子任务，每个子任务单独设置提醒时间、完成进度与重复周期）；关掉后入口隐藏，数据保留",
+	})
+	// 「工作提醒」栏目的专用图标：默认用专门新增的 workplan（清单/待办板样式），
+	// 用户可以在偏好设置 → 栏目里换成图标库里的任意一个。它是个人偏好、随同步走；
+	// 分组故意不放在 features，避免在通用功能区里出现一个满屏图标 key 的下拉。
+	sysconfig.RegisterConfig(sysconfig.ConfigDef{
+		Key: "work_reminder_icon", Scope: sysconfig.ScopeUser, Type: sysconfig.TypeSelect,
+		Default: "workplan", Options: listIconKeys(), Public: true,
+		Group: "work_reminder", Label: "工作提醒图标",
+		Description: "侧栏、手机清单与工作提醒页面共用的图标；可随时更换（默认「工作提醒」专用图标）",
 	})
 	sysconfig.RegisterConfig(sysconfig.ConfigDef{
 		Key: "reminder_default_channels", Scope: sysconfig.ScopeUser, Type: sysconfig.TypeString,

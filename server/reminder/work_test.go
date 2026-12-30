@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"smallgo/server/sysconfig"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -273,5 +275,30 @@ func TestSyncCarriesWorkHierarchyAndProgress(t *testing.T) {
 	}
 	if second.total() != 0 {
 		t.Fatalf("重复合并产生了改动：%+v", second)
+	}
+}
+
+func TestWorkReminderIconConfig(t *testing.T) {
+	def, ok := sysconfig.GetConfigDef("work_reminder_icon")
+	if !ok {
+		t.Fatal("work_reminder_icon 没有注册")
+	}
+	if def.Default != "workplan" {
+		t.Fatalf("默认图标 = %q, want workplan", def.Default)
+	}
+	hasDefault := false
+	for _, opt := range def.Options {
+		if opt == "workplan" {
+			hasDefault = true
+		}
+	}
+	if !hasDefault {
+		t.Fatalf("工作提醒图标的可选值里没有 workplan: %v", def.Options)
+	}
+	if err := sysconfig.Validate(def, "workplan"); err != nil {
+		t.Fatalf("合法图标应通过校验: %v", err)
+	}
+	if err := sysconfig.Validate(def, "not-an-icon"); err == nil {
+		t.Fatal("不存在的图标应被拒绝")
 	}
 }

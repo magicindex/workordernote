@@ -94,6 +94,10 @@ const clickEl = (page, selector) => page.evaluate((selector) => {
 
     await page.goto(`${BASE}/admin/work`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     check('工作提醒页面打开', await waitFor(page, () => !!document.querySelector('[data-work-page]'), 15000));
+    const headerText = await page.evaluate(() => document.querySelector('[data-work-page]')?.innerText || '');
+    check('页面显示功能说明「统一维护本职工作清单，对各项工作配置时间，到期准时提醒」',
+      headerText.includes('统一维护本职工作清单，对各项工作配置时间，到期准时提醒'));
+    check('页头显示工作提醒图标', await page.evaluate(() => !!document.querySelector('[data-work-page] [data-page-icon] svg')));
 
     // 新建一个只有主任务（还没有子任务）的工作提醒：提醒时间/周期要能设在主任务上。
     await clickEl(page, '[data-work-add]');
@@ -240,6 +244,43 @@ const clickEl = (page, selector) => page.evaluate((selector) => {
     check('偏好设置「栏目」里能看到工作提醒开关', hasToggle);
     const placement = await page.evaluate(() => document.querySelector('[data-system-placement-row="work"]')?.textContent || '');
     check('系统栏目位置里有「工作提醒」', placement.includes('工作提醒'), placement);
+
+    // 工作提醒专用图标：默认 workplan，可在「偏好设置 → 栏目」里换，侧栏跟着变。
+    const metaIcon = (meta.body?.data || []).find((c) => c.key === 'work_reminder_icon');
+    const originalIcon = metaIcon?.value || 'workplan';
+    check('后台栏目配置里有 work_reminder_icon，且可选值含专用图标 workplan',
+      !!metaIcon && Array.isArray(metaIcon.options) && metaIcon.options.includes('workplan'),
+      JSON.stringify(metaIcon || null).slice(0, 300));
+    const iconPrefs = await page.evaluate(() => document.querySelector('[data-work-icon-prefs]')?.textContent || '');
+    check('偏好设置「栏目」里有工作提醒图标设置', iconPrefs.includes('工作提醒图标'), iconPrefs);
+    const navIconHtml = () => page.evaluate(() => document.querySelector('[data-nav-system-item="work"] .nav-symbol')?.innerHTML || '');
+    const beforeNavIcon = await navIconHtml();
+    await clickEl(page, '[data-work-icon-change]');
+    check('图标选择弹窗打开', await waitFor(page, () => !!document.querySelector('[data-icon-option="workplan"]'), 8000));
+    check('弹窗里可选到专用图标 workplan', await page.evaluate(() => !!document.querySelector('[data-icon-option="workplan"]')));
+    const pickedIcon = originalIcon === 'star' ? 'flag' : 'star';
+    await clickEl(page, `[data-icon-option="${pickedIcon}"]`);
+    await sleep(150);
+    await clickEl(page, '[data-icon-confirm]');
+    const waitIconSaved = async (want) => {
+      for (let i = 0; i < 30; i += 1) {
+        const m = await api(page, '/api/configs/user/meta');
+        const got = (m.body?.data || []).find((c) => c.key === 'work_reminder_icon')?.value;
+        if (got === want) return true;
+        await sleep(200);
+      }
+      return false;
+    };
+    check('更换图标后保存成功（work_reminder_icon）', await waitIconSaved(pickedIcon));
+    const afterNavIcon = await navIconHtml();
+    check('更换图标后侧栏的工作提醒图标跟着变', !!afterNavIcon && afterNavIcon !== beforeNavIcon);
+    await clickEl(page, '[data-work-icon-change]');
+    await waitFor(page, () => !!document.querySelector('[data-icon-reset]'), 8000);
+    await clickEl(page, '[data-icon-reset]');
+    check('恢复默认图标后回到 workplan', await waitIconSaved('workplan'));
+    if (originalIcon !== 'workplan') {
+      await api(page, '/api/configs', 'PUT', { key: 'work_reminder_icon', value: originalIcon });
+    }
 
     // 删除主任务（连带子任务）。
     await page.goto(`${BASE}/admin/work`, { waitUntil: 'domcontentloaded', timeout: 30000 });

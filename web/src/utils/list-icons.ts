@@ -28,6 +28,8 @@ export const LIST_ICONS: ListIcon[] = [
   { key: 'star', label: '重要', body: '<path d="m12 4.4 2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4L4.2 10l5.4-.8L12 4.4Z"/>' },
   { key: 'flag', label: '标记', body: '<path d="M6 21V4m0 1h10.5l-1.7 3.5L16.5 12H6"/>' },
   { key: 'work', label: '工作', body: '<rect x="3" y="7.5" width="18" height="12" rx="2.5"/><path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3 12.5h18"/>' },
+  // 「工作提醒」固定栏目的专用图标（默认值，可在偏好设置 → 栏目里换）。
+  { key: 'workplan', label: '工作提醒', body: '<path d="M7 4.5h10a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V6A1.5 1.5 0 0 1 7 4.5Z"/><path d="M9 9h6M9 12.5h6M9 16h3.5"/>' },
   { key: 'meet', label: '会议', body: '<path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-4A3.5 3.5 0 0 0 5 17.5V19"/><circle cx="10.5" cy="8" r="3.2"/><path d="M19 19v-1.6a3.4 3.4 0 0 0-2.6-3.3M15.6 5.2a3.2 3.2 0 0 1 0 6"/>' },
   { key: 'study', label: '学习', body: '<path d="m3 9.5 9-4.5 9 4.5-9 4.5-9-4.5Z"/><path d="M7 11.6V16c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5v-4.4M20 10.5V15"/>' },
   { key: 'book', label: '阅读', body: '<path d="M12 6.5C10.5 5.3 8.3 4.8 5 4.8v12.4c3.3 0 5.5.5 7 1.7 1.5-1.2 3.7-1.7 7-1.7V4.8c-3.3 0-5.5.5-7 1.7Z"/><path d="M12 6.5v12.4"/>' },
@@ -69,4 +71,13 @@ const ICON_MAP = new Map(LIST_ICONS.map((icon) => [icon.key, icon]))
 /** 取图标定义；未知 key 回退到默认清单图标（老数据里的 icon 可能不是这一套）。 */
 export function listIcon(key: string): ListIcon {
   return ICON_MAP.get(String(key || '').trim()) || LIST_ICONS[0]
+}
+
+/**
+ * 把图标 key 拼成一段可信的 SVG 字符串（图标库是静态常量，不是用户输入）。
+ * 侧栏/菜单这些地方原来用 v-html 画固定 SVG，现在要跟着用户的图标偏好变，
+ * 统一从这里生成，避免各处各拼一遍。
+ */
+export function listIconSvg(key: string): string {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${listIcon(key).body}</svg>`
 }

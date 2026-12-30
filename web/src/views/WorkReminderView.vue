@@ -2,9 +2,15 @@
   <div class="page-container mx-auto max-w-5xl animate-fade-in" data-work-page>
     <PageHeader
       title="工作提醒"
-      description="一个主任务下可以挂多个子任务；每个子任务单独设置提醒时间、完成进度与重复周期。只有单主任务时，提醒时间与周期设在主任务上。"
+      :icon="authStore.workReminderIcon"
+      icon-tone="bg-amber-500/10 text-amber-600 dark:text-amber-300"
+      description="统一维护本职工作清单，对各项工作配置时间，到期准时提醒。主任务下可挂子任务，每个子任务单独设置提醒时间、完成进度与重复周期；只有单主任务时，提醒时间与周期设在主任务上。"
     >
       <template #actions>
+        <button type="button" class="btn-secondary !h-9 !px-3 text-xs" data-work-change-icon @click="iconPickerOpen = true">
+          <ListIcon :name="authStore.workReminderIcon" :size="16" />
+          更换图标
+        </button>
         <button type="button" class="btn-primary !h-9 !px-4 text-xs" data-work-add @click="openCreateMain">
           ＋ 新建主任务
         </button>
@@ -46,10 +52,7 @@
 
       <div v-if="!tasks.length" class="surface mt-4 flex flex-col items-center gap-3 rounded-2xl px-6 py-12 text-center" data-work-empty>
         <span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-300">
-          <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" aria-hidden="true">
-            <path d="M7 4.5h10a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V6A1.5 1.5 0 0 1 7 4.5Z" stroke-width="1.7"/>
-            <path d="M9 9h6M9 12.5h6M9 16h3.5" stroke-width="1.7" stroke-linecap="round"/>
-          </svg>
+          <ListIcon :name="authStore.workReminderIcon" :size="24" />
         </span>
         <div>
           <p class="text-sm font-bold text-foreground">还没有工作提醒</p>
@@ -68,10 +71,7 @@
         >
           <div class="flex flex-wrap items-start gap-3 p-3 sm:p-4">
             <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-300">
-              <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" aria-hidden="true">
-                <path d="M7 4.5h10a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V6A1.5 1.5 0 0 1 7 4.5Z" stroke-width="1.7"/>
-                <path d="M9 9h6M9 12.5h6M9 16h3.5" stroke-width="1.7" stroke-linecap="round"/>
-              </svg>
+              <ListIcon :name="authStore.workReminderIcon" :size="18" />
             </span>
             <div class="min-w-0 flex-1">
               <p class="text-[10px] font-bold tracking-[0.12em] text-muted-foreground">工作安排 · 主任务</p>
@@ -291,6 +291,12 @@
       </form>
     </Modal>
 
+    <IconPickerDialog
+      v-model="iconPickerOpen"
+      :current="authStore.workReminderIcon"
+      @select="saveWorkIcon"
+    />
+
     <ConfirmDialog
       v-model="deleteOpen"
       danger
@@ -310,6 +316,10 @@ import PageHeader from '../components/PageHeader.vue'
 import Modal from '../components/Modal.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import RepeatNotifySelect from '../components/RepeatNotifySelect.vue'
+import IconPickerDialog from '../components/IconPickerDialog.vue'
+import ListIcon from '../components/ListIcon.vue'
+import { updateConfig } from '../api/config'
+import { useAuthStore } from '../stores/auth'
 import {
   createWorkTask,
   deleteWorkTask,
@@ -320,12 +330,14 @@ import {
   type WorkTask,
 } from '../api/work'
 
+const authStore = useAuthStore()
 const tasks = ref<WorkTask[]>([])
 const stats = ref<WorkStats>({ main_tasks: 0, subtasks: 0, open: 0, completed: 0, overdue: 0 })
 const loading = ref(true)
 const errorMsg = ref('')
 const notice = ref('')
 
+const iconPickerOpen = ref(false)
 const formOpen = ref(false)
 const saving = ref(false)
 const formError = ref('')
@@ -464,6 +476,26 @@ function openEdit(task: WorkTask) {
   form.version = task.version
   formHasChildren.value = task.parent_id === 0 && task.children.length > 0
   formOpen.value = true
+}
+
+async function saveWorkIcon(icon: string) {
+  if (!icon) return
+  errorMsg.value = ''
+  try {
+    const res = await updateConfig('work_reminder_icon', icon)
+    if (res.data?.code !== 0) {
+      errorMsg.value = res.data?.message || '更换图标失败'
+      iconPickerOpen.value = true
+      return
+    }
+    authStore.setWorkReminderIcon(icon)
+    iconPickerOpen.value = false
+    notice.value = '图标已更换'
+    setTimeout(() => { notice.value = '' }, 2600)
+  } catch (err: any) {
+    errorMsg.value = err?.response?.data?.message || '更换图标失败'
+    iconPickerOpen.value = true
+  }
 }
 
 async function saveForm() {

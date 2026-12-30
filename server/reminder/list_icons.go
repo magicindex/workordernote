@@ -22,6 +22,7 @@ var listIconDefs = []struct {
 	{Key: "star", Label: "重要"},
 	{Key: "flag", Label: "标记"},
 	{Key: "work", Label: "工作"},
+	{Key: "workplan", Label: "工作提醒"},
 	{Key: "meet", Label: "会议"},
 	{Key: "study", Label: "学习"},
 	{Key: "book", Label: "阅读"},
@@ -43,6 +44,16 @@ var listIconDefs = []struct {
 	{Key: "clock", Label: "定时"},
 	{Key: "calendar", Label: "日程"},
 	{Key: "fire", Label: "紧急"},
+}
+
+// listIconKeys 返回全部图标 key（顺序与前端 LIST_ICONS 一致）。
+// 它们也用作 work_reminder_icon 这个用户偏好的可选值，由 sysconfig 做白名单校验。
+func listIconKeys() []string {
+	out := make([]string, 0, len(listIconDefs))
+	for _, def := range listIconDefs {
+		out = append(out, def.Key)
+	}
+	return out
 }
 
 func validListIcon(key string) bool {

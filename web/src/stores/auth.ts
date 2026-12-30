@@ -66,6 +66,9 @@ export const useAuthStore = defineStore('auth', () => {
   // 「工作提醒」固定页面：主任务下挂子任务，每个子任务单独设置提醒时间/进度/重复周期。
   // 与养车录同一套个人偏好（work_reminder_enabled），默认开，关掉只隐藏入口、数据保留。
   const workReminderEnabled = ref(true)
+  // 「工作提醒」栏目的专用图标（work_reminder_icon，个人偏好，默认 workplan）。
+  // 侧栏、手机清单、偏好里的系统栏目位置与工作提醒页面共用这一份。
+  const workReminderIcon = ref('workplan')
   // 「提醒@他」页面（用户 2026-10-13）：多人之间互相推提醒。
   // **这个不是个人偏好，是管理员的后台系统偏好**（nudge_enabled，一个实例一份）：
   // 关掉后侧栏入口与页面一起隐藏，已经发出去的提醒数据保留。
@@ -136,6 +139,7 @@ export const useAuthStore = defineStore('auth', () => {
     timetableEnabled.value = configs.timetable_enabled === 'true'
     carlogEnabled.value = configs.carlog_enabled !== 'false'
     workReminderEnabled.value = configs.work_reminder_enabled !== 'false'
+    workReminderIcon.value = String(configs.work_reminder_icon || 'workplan')
     nudgeEnabled.value = configs.nudge_enabled !== 'false'
     // 0 是有效值（不重复），不能再用 `|| 10` 把 0 吞掉。
     const notifyRaw = configs.reminder_notify_minutes
@@ -381,6 +385,10 @@ export const useAuthStore = defineStore('auth', () => {
     workReminderEnabled.value = on
   }
 
+  function setWorkReminderIcon(icon: string) {
+    workReminderIcon.value = String(icon || 'workplan')
+  }
+
   function setNudgeEnabled(on: boolean) {
     nudgeEnabled.value = on
   }
@@ -395,5 +403,6 @@ export const useAuthStore = defineStore('auth', () => {
     timetableEnabled, setTimetableEnabled,
     carlogEnabled, setCarlogEnabled,
     workReminderEnabled, setWorkReminderEnabled,
+    workReminderIcon, setWorkReminderIcon,
     reminderNotifyMinutes, reminderAckMinutes, reminderOverdueTime, setReminderFrequencies, setupRequired, siteTitle, servicePort, fnosGatewayEntry, fnosApp, sessionSource, followsFnOSSession, isAuthenticated, isAdmin, init, resetInit, setToken, setUser, endSession, logout, dropIfFnOSSessionGone, checkSetupRequired }
 })

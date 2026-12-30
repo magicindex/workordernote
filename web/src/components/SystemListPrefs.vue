@@ -18,7 +18,10 @@
         :data-system-placement-row="item.key"
       >
         <div class="flex min-w-0 items-center gap-2">
-          <span class="nav-symbol h-5 w-5" :class="item.tone" v-html="item.icon"></span>
+          <span v-if="item.key === 'work'" class="nav-symbol h-5 w-5" :class="item.tone">
+            <ListIcon :name="authStore.workReminderIcon" :size="20" />
+          </span>
+          <span v-else class="nav-symbol h-5 w-5" :class="item.tone" v-html="item.icon"></span>
           <div class="min-w-0">
             <p class="text-xs font-bold text-foreground">{{ item.label }}</p>
             <p class="text-[11px] text-muted-foreground">{{ enabled(item.key) ? '选择显示位置' : '栏目已关闭，先在下面打开' }}</p>
@@ -38,13 +41,36 @@
     </div>
 
     <p v-if="errorMsg" class="mt-2 text-[11px] font-medium text-destructive" data-system-placement-error>{{ errorMsg }}</p>
+
+    <div class="mt-4 border-t border-border/70 pt-3" data-work-icon-prefs>
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-300">
+          <ListIcon :name="authStore.workReminderIcon" :size="20" />
+        </span>
+        <div class="min-w-0 flex-1">
+          <p class="text-xs font-bold text-foreground">工作提醒图标</p>
+          <p class="text-[11px] leading-4 text-muted-foreground">侧栏、手机清单与工作提醒页面共用；可随时更换。</p>
+        </div>
+        <button type="button" class="btn-secondary !h-8 !px-3 text-xs" data-work-icon-change @click="iconPickerOpen = true">
+          更换图标
+        </button>
+      </div>
+    </div>
   </section>
+
+  <IconPickerDialog
+    v-model="iconPickerOpen"
+    :current="authStore.workReminderIcon"
+    @select="setWorkIcon"
+  />
 </template>
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { getAllConfigs, updateConfig } from '../api/config'
 import { useAuthStore } from '../stores/auth'
+import ListIcon from './ListIcon.vue'
+import IconPickerDialog from './IconPickerDialog.vue'
 
 type SystemItemKey = 'timetable' | 'carlog' | 'work' | 'cards' | 'notebook' | 'ceremony' | 'nudges'
 const authStore = useAuthStore()
@@ -54,6 +80,7 @@ const placement = ref<Record<SystemItemKey, 'system' | 'my'>>({
 const savingKey = ref<SystemItemKey | ''>('')
 const notice = ref('')
 const errorMsg = ref('')
+const iconPickerOpen = ref(false)
 
 const icons = {
   timetable: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="4" y="5" width="16" height="15" rx="2.5" stroke-width="1.7"/><path d="M4 10h16M9 3.5v3M15 3.5v3M8.5 14h2M13.5 14h2M8.5 17h2" stroke-width="1.7" stroke-linecap="round"/></svg>',
@@ -103,8 +130,28 @@ async function load() {
   try {
     const res = await getAllConfigs()
     placement.value = parse(String(res.data?.data?.system_list_placement || ''))
+    authStore.setWorkReminderIcon(String(res.data?.data?.work_reminder_icon || 'workplan'))
   } catch (err: any) {
     errorMsg.value = err?.response?.data?.message || '读取设置失败'
+  }
+}
+
+async function setWorkIcon(icon: string) {
+  if (!icon) return
+  errorMsg.value = ''
+  notice.value = ''
+  try {
+    const res = await updateConfig('work_reminder_icon', icon)
+    if (res.data?.code === 0) {
+      authStore.setWorkReminderIcon(icon)
+      notice.value = '图标已保存'
+      window.dispatchEvent(new CustomEvent('config-changed', { detail: { key: 'work_reminder_icon', value: icon } }))
+      setTimeout(() => { notice.value = '' }, 2400)
+    } else {
+      errorMsg.value = res.data?.message || '保存失败'
+    }
+  } catch (err: any) {
+    errorMsg.value = err?.response?.data?.message || '保存失败'
   }
 }
 
