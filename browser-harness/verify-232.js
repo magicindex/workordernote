@@ -148,6 +148,8 @@ async function setInput(page, selector, value) {
       if ((await metaValue(page, 'work_reminder_icon')).value === 'bell') { workChanged = true; break; }
     }
     check('工作提醒可保存通用图标库底部图标 bell', workChanged);
+    await waitFor(page, () => !document.querySelector('[data-icon-confirm]'), 5000);
+    await sleep(200);
     await ensureSystemOpen(page);
     check('工作提醒侧栏图标同步为 bell',
       await page.evaluate(() => document.querySelector('[data-nav-system-item="work"] [data-system-icon-key]')?.getAttribute('data-system-icon-key') === 'bell'));
@@ -170,6 +172,8 @@ async function setInput(page, selector, value) {
     await ensureSystemOpen(page);
     check('工作提醒侧栏显示自定义名称',
       await page.evaluate(() => (document.querySelector('[data-nav-system-item="work"] .flex-1')?.textContent || '').trim() === '工作安排测试'));
+    await waitFor(page, () => !document.querySelector('[data-system-rename-input]'), 5000);
+    await sleep(250);
 
     // 另一个栏目：课程表换通用图标 + 重命名，验证共用图标库与 system_list_icons。
     await rightClick(page, '[data-nav-system-item="timetable"]');
@@ -184,6 +188,8 @@ async function setInput(page, selector, value) {
       if ((await metaValue(page, 'system_list_icons')).value.includes('"timetable":"home"')) { timetableIcon = true; break; }
     }
     check('其它系统栏目图标写入 system_list_icons', timetableIcon);
+    await waitFor(page, () => !document.querySelector('[data-icon-confirm]'), 5000);
+    await sleep(200);
     await ensureSystemOpen(page);
     check('课程表侧栏图标同步为 home',
       await page.evaluate(() => document.querySelector('[data-nav-system-item="timetable"] [data-system-icon-key]')?.getAttribute('data-system-icon-key') === 'home'));
@@ -202,6 +208,8 @@ async function setInput(page, selector, value) {
     await ensureSystemOpen(page);
     check('课程表侧栏显示自定义名称',
       await page.evaluate(() => (document.querySelector('[data-nav-system-item="timetable"] .flex-1')?.textContent || '').trim() === '课表测试'));
+    await waitFor(page, () => !document.querySelector('[data-system-rename-input]'), 5000);
+    await sleep(200);
 
     // 刷新后偏好仍在（bootstrap 已带 system_list_icons / system_list_names）。
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
