@@ -40,6 +40,9 @@
 
       <div>
         <span class="text-xs font-bold text-foreground">颜色</span>
+        <p class="mt-1 text-[11px] leading-4 text-muted-foreground">
+          这个颜色用于侧栏圆点、清单图标和日历上的色块。
+        </p>
         <div class="mt-2 flex flex-wrap items-center gap-2" role="radiogroup" aria-label="清单颜色">
           <button
             v-for="color in LIST_COLOR_NAMES"
@@ -59,6 +62,8 @@
         </div>
       </div>
 
+      <ListFontColorPicker v-model="pickedTextColor" />
+
     </div>
 
     <p v-if="error" class="mt-3 text-xs font-semibold text-rose-500" data-create-error>{{ error }}</p>
@@ -77,6 +82,7 @@ import { ref, watch } from 'vue'
 import Modal from './Modal.vue'
 import { createList } from '../api/reminder'
 import ListIcon from './ListIcon.vue'
+import ListFontColorPicker from './ListFontColorPicker.vue'
 import { LIST_COLOR_NAMES, listColorHex, listColorLabel, type ListColorName } from '../utils/list-colors'
 import { LIST_ICONS } from '../utils/list-icons'
 
@@ -93,6 +99,7 @@ const emit = defineEmits<{
 
 const name = ref('')
 const pickedColor = ref<ListColorName>(LIST_COLOR_NAMES[0])
+const pickedTextColor = ref('')
 const pickedIcon = ref('list')
 const saving = ref(false)
 const error = ref('')
@@ -102,6 +109,7 @@ watch(() => props.modelValue, (open) => {
   name.value = ''
   const fallback = LIST_COLOR_NAMES.find((c) => c === props.defaultColor) || LIST_COLOR_NAMES[0]
   pickedColor.value = fallback
+  pickedTextColor.value = ''
   pickedIcon.value = 'list' 
   error.value = ''
 })
@@ -118,6 +126,7 @@ async function submit() {
     const res = await createList({
       name: listName,
       color: pickedColor.value,
+      text_color: pickedTextColor.value,
       icon: pickedIcon.value,
     })
     emit('created', res.data?.data)

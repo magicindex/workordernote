@@ -72,6 +72,7 @@ func buildSyncSnapshot(db *gorm.DB) (syncSnapshot, error) {
 			Owner:     users[l.UserID],
 			Name:      l.Name,
 			Color:     l.Color,
+			TextColor: l.TextColor,
 			Icon:      l.Icon,
 			Position:  l.Position,
 			IsDefault: l.IsDefault,

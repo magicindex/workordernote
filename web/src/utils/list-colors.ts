@@ -1,7 +1,8 @@
 /**
  * 清单颜色的唯一来源。
  *
- * 侧栏圆点、清单筛选芯片、列表页任务标题、日历格子与详情面板都从这里取色。
+ * 侧栏圆点、清单筛选芯片、日历格子与详情面板都从这里取色；任务标题另有
+ * 所属清单的 text_color（空＝主题），可选色名同样复用这里的映射。
  * 这张表原先在 MainLayout / ListFilter / HomeView / CalendarView 里各抄了一份，
  * 改动一处就会出现「侧栏是蓝的、日历还是绿的」这种对不上的现象（也正是
  * 「改了清单颜色，日历要跟着变」这条需求最容易翻车的地方）。
@@ -44,6 +45,17 @@ export function listTint(name?: string | null): string {
 /** 清单色的文字/圆点色。 */
 export function listInk(name?: string | null): string {
   return listColorHex(name)
+}
+
+/** 清单任务标题的字体颜色；空串/未知值返回 undefined，交给主题。 */
+export function listTextColorHex(name?: string | null): string | undefined {
+  return name && HEX[name] ? HEX[name] : undefined
+}
+
+/** 给任务标题的 :style 用：跟随主题时返回 undefined，不写内联颜色。 */
+export function listTextStyle(name?: string | null): { color: string } | undefined {
+  const hex = listTextColorHex(name)
+  return hex ? { color: hex } : undefined
 }
 
 export function listColorLabel(name: string): string {

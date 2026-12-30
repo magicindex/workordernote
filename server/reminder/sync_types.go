@@ -198,6 +198,7 @@ type syncList struct {
 	Owner     string `json:"owner"`
 	Name      string `json:"name"`
 	Color     string `json:"color"`
+	TextColor string `json:"text_color,omitempty"`
 	Icon      string `json:"icon"`
 	Position  int    `json:"position"`
 	IsDefault bool   `json:"is_default"`

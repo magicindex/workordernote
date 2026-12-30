@@ -49,11 +49,14 @@ var supportedKinds = map[string]bool{KindTask: true, KindNote: true, KindWork: t
 // 索引用普通索引而不是唯一索引：AutoMigrate 会给历史行补空串，多行空串在唯一
 // 索引上直接建不出来；配对由应用层（按 sync_uid + 用户查一行）保证。
 type List struct {
-	ID        uint   `gorm:"primarykey" json:"id"`
-	SyncUID   string `gorm:"size:40;index" json:"-"`
-	UserID    uint   `gorm:"not null;index:idx_reminder_lists_user_position" json:"-"`
-	Name      string `gorm:"size:40;not null" json:"name"`
-	Color     string `gorm:"size:16;not null;default:blue" json:"color"`
+	ID      uint   `gorm:"primarykey" json:"id"`
+	SyncUID string `gorm:"size:40;index" json:"-"`
+	UserID  uint   `gorm:"not null;index:idx_reminder_lists_user_position" json:"-"`
+	Name    string `gorm:"size:40;not null" json:"name"`
+	Color   string `gorm:"size:16;not null;default:blue" json:"color"`
+	// TextColor 是清单任务标题的字体颜色（blue/violet/rose/amber/emerald）；
+	// 空串表示跟随主题，不写死任何颜色。与 Color（侧栏圆点/日历色块）分开。
+	TextColor string `gorm:"size:16;not null;default:''" json:"text_color"`
 	Icon      string `gorm:"size:32;not null;default:list" json:"icon"`
 	Position  int    `gorm:"not null;default:0;index:idx_reminder_lists_user_position" json:"position"`
 	IsDefault bool   `gorm:"not null;default:false" json:"is_default"`
@@ -89,8 +92,8 @@ type Reminder struct {
 	//   · ParentID = 0 是主任务，> 0 指向所属主任务（只允许两层）；
 	//   · Progress 是 0–100 的完成进度，100 视为完成（主任务有子任务时由
 	//     子任务平均进度推导，见 work.go）。
-	ParentID uint `gorm:"not null;default:0;index" json:"parent_id"`
-	Progress int  `gorm:"not null;default:0" json:"progress"`
+	ParentID uint       `gorm:"not null;default:0;index" json:"parent_id"`
+	Progress int        `gorm:"not null;default:0" json:"progress"`
 	Priority int        `gorm:"not null;default:0" json:"priority"`
 	DueAt    *time.Time `gorm:"index:idx_reminders_user_due" json:"due_at"`
 	AllDay   bool       `gorm:"not null;default:false" json:"all_day"`
@@ -288,9 +291,11 @@ type ReminderDTO struct {
 	Channels       []string          `json:"channels"`
 	ChannelTargets map[string][]uint `json:"channel_targets,omitempty"`
 	ListName       string            `json:"list_name"`
-	// ListColor 是所属清单的色名（blue/violet/…）。列表页用它给任务标题上色，
-	// 与侧栏圆点、日历色块保持同一份取色规则（前端 utils/list-colors.ts）。
+	// ListColor 是所属清单的色名（blue/violet/…）；侧栏图标/圆点与日历色块用它。
+	// 任务标题的字体颜色单独走 ListTextColor（空＝跟随主题）。
 	ListColor string `json:"list_color"`
+	// ListTextColor 是所属清单的字体颜色（blue/violet/…）；空串＝跟随主题。
+	ListTextColor string `json:"list_text_color"`
 	// CycleIndex 是「这是第几次」：循环项目（计划里的循环任务、仪式感里的生日/纪念日）
 	// 已完成过 N 次，这一次就是第 N+1 次。非循环项目固定为 0（前端不显示这个角标）。
 	// 值由 listReminders 里一条聚合查询一次算出（不给每行单独查，避免 N+1）。
@@ -329,6 +334,14 @@ func validateListColor(color string) error {
 		return nil
 	}
 	return errors.New("清单颜色无效，可选：blue / violet / rose / amber / emerald")
+}
+
+// validateListTextColor 只接受同样的色名；空值表示跟随主题，是合法值。
+func validateListTextColor(color string) error {
+	if color == "" || supportedListColors[color] {
+		return nil
+	}
+	return errors.New("清单字体颜色无效，可选：blue / violet / rose / amber / emerald")
 }
 
 type ListDTO struct {
@@ -407,6 +420,8 @@ type CalendarItemDTO struct {
 	// ListColor 是清单的色名（blue/violet/rose/amber/emerald），前端沿用
 	// 侧栏那套 listColor 映射上色，保证同一清单处处同色。
 	ListColor string `json:"list_color"`
+	// ListTextColor 是所属清单的字体颜色（blue/violet/…）；空串＝跟随主题。
+	ListTextColor string `json:"list_text_color"`
 	// ListIcon 是清单的图标 key（见 list_icons.go）：日历格子用图标代替原来的圆点。
 	ListIcon string    `json:"list_icon"`
 	DueAt    time.Time `json:"due_at"`

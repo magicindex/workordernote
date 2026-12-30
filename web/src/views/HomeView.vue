@@ -653,8 +653,8 @@
                 @dblclick.stop="onItemDoubleClick(item)"
               >
                 <div class="flex items-center gap-2">
-                  <!-- 任务标题用所属清单的颜色：侧栏圆点、这里的标题、日历色块三处同色。
-                       颜色在侧栏「编辑清单」里改，改完会广播数据变更，本页与日历立即刷新。
+                  <!-- 任务标题的字体颜色来自所属清单的 text_color（空＝跟随主题），
+                       在侧栏「编辑清单」里单独配置；清单色仍用于圆点/图标和日历色块。
                        计划页（用户 2026-10-29）：标题单独占一行、允许自动换行（原来桌面端
                        sm:truncate 会把长名字截掉，移动端又会跟徽标抢宽度）。 -->
                   <!-- 记事内容支持 Markdown：加粗 / 列表 / 代码块等按格式显示；
@@ -662,7 +662,7 @@
                   <div
                     v-if="item.kind === 'note'"
                     class="note-markdown note-markdown-title min-w-0 break-words text-sm font-bold leading-5 sm:text-[15px]"
-                    :style="{ color: listColor(item.list_color) }"
+                    :style="listTextStyle(item.list_text_color)"
                     data-note-title-markdown
                     v-html="renderMarkdown(item.title, { allowLinks: false })"
                   ></div>
@@ -670,7 +670,7 @@
                     v-else
                     class="min-w-0 break-words text-sm font-bold leading-5"
                     :class="isPlanned ? 'text-[15px]' : 'sm:truncate sm:text-[15px]'"
-                    :style="{ color: listColor(item.list_color) }"
+                    :style="listTextStyle(item.list_text_color)"
                   >{{ item.title }}</h3>
                   <span v-if="item.priority" class="priority-mark" :class="`priority-${item.priority}`">{{ '!'.repeat(item.priority) }}</span>
                   <template v-if="!isPlanned">
@@ -876,7 +876,7 @@ import PrintDialog from '../components/PrintDialog.vue'
 import ExportDialog from '../components/ExportDialog.vue'
 import CreditCardPanel from '../components/CreditCardPanel.vue'
 import CeremonyPanel from '../components/CeremonyPanel.vue'
-import { listColorHex } from '../utils/list-colors'
+import { listColorHex, listTextStyle } from '../utils/list-colors'
 import { buildNoteTimeline } from '../utils/note-timeline'
 import { remainingText } from '../utils/remaining'
 import { useIsNarrow } from '../utils/use-narrow'
@@ -2127,6 +2127,7 @@ function toViewItem(item: ReminderItem): CalendarItem {
     list_id: item.list_id,
     list_name: item.list_name,
     list_color: item.list_color,
+    list_text_color: item.list_text_color,
     list_icon: iconOfItem(item),
     due_at: item.due_at || '',
     due_date: String(item.due_at || '').slice(0, 10),

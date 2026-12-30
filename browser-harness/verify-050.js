@@ -1,6 +1,7 @@
 /**
- * 验证 0.5.0：清单颜色可修改，改完后「侧栏圆点 / 列表页任务标题 / 日历色块」
- * 三处同步更新——**包括已经打开的日历，不需要刷新页面**。
+ * 验证清单颜色可修改：清单颜色改完后，侧栏圆点/清单图标与日历色块同步更新
+ * （包括已经打开的日历，不需要刷新页面）。任务标题的字体颜色已拆成独立字段，
+ * 默认跟随主题，单独由 verify-233 验证；这里也确认改清单色不会再改任务标题字色。
  *
  * 用法：
  *   APP_URL=http://192.168.3.201:8906 node verify-050.js
@@ -124,11 +125,12 @@ async function openEditor(page, listName) {
       || lists[0];
     const original = { id: target.id, name: target.name, color: target.color };
     const originalHex = HEX[original.color] || HEX.blue;
+    const originalTextColor = target.text_color || '';
     const nextColor = Object.keys(HEX).find((c) => c !== original.color);
     const nextHex = HEX[nextColor];
     check(`选中样本清单「${original.name}」（原色 ${original.color}，准备改成 ${nextColor}）`, true);
 
-    // ---- 1. 列表页：任务标题颜色 = 清单色 ----
+    // ---- 1. 列表页：任务标题字体色独立于清单色（空字段＝主题）----
     await page.goto(`${BASE.replace(/\/$/, '')}/admin/list/${original.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await waitFor(page, () => !!document.querySelector('article.reminder-row h3'), { timeout: 20000 });
     await sleep(800);
@@ -136,9 +138,11 @@ async function openEditor(page, listName) {
       const h3 = document.querySelector('article.reminder-row h3');
       return getComputedStyle(h3).color;
     });
-    check('列表页任务标题用了清单颜色（改前）',
-      String(titleColorBefore) === `rgb(${parseInt(originalHex.slice(1, 3), 16)}, ${parseInt(originalHex.slice(3, 5), 16)}, ${parseInt(originalHex.slice(5, 7), 16)})`,
-      `${titleColorBefore} vs ${originalHex}`);
+    const themeColor = await page.evaluate(() => getComputedStyle(document.body).color);
+    const expectedTitleColor = originalTextColor ? rgbOf(HEX[originalTextColor]) : themeColor;
+    check('列表页任务标题字体色遵守清单的 text_color（空＝主题）',
+      String(titleColorBefore) === expectedTitleColor,
+      `${titleColorBefore} vs ${expectedTitleColor}`);
 
     // ---- 2. 侧栏右键出菜单 →「修改」，弹窗有 5 个色块 ----
     const opened = await openEditor(page, original.name);
@@ -185,7 +189,7 @@ async function openEditor(page, listName) {
     await waitFor(page, () => !!document.querySelector('.fixed.inset-0.z-50'), { timeout: 5000 });
     await page.evaluate((label) => {
       const modal = document.querySelector('.fixed.inset-0.z-50');
-      const swatch = [...modal.querySelectorAll('[role="radio"]')].find((s) => s.getAttribute('aria-label') === label);
+      const swatch = [...modal.querySelectorAll('[data-list-color]')].find((s) => s.getAttribute('aria-label') === label);
       swatch.click();
     }, LABELS[Object.keys(HEX).indexOf(nextColor)]);
     await sleep(300);
@@ -216,16 +220,14 @@ async function openEditor(page, listName) {
     const dotAfter = await sidebarDotColor(page, original.name);
     check('侧栏圆点也同步变成新颜色', String(dotAfter) === rgbOf(nextHex), `${dotAfter} vs ${rgbOf(nextHex)}`);
 
-    // ---- 4. 列表页标题颜色跟着变 ----
+    // ---- 4. 清单改色不再改任务标题字体色 ----
     await page.goto(`${BASE.replace(/\/$/, '')}/admin/list/${original.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await waitFor(page, () => !!document.querySelector('article.reminder-row h3'), { timeout: 20000 });
     await sleep(800);
     const titleColorAfter = await page.evaluate(() => getComputedStyle(document.querySelector('article.reminder-row h3')).color);
-    check('列表页任务标题已换成新颜色',
-      String(titleColorAfter) === `rgb(${parseInt(nextHex.slice(1, 3), 16)}, ${parseInt(nextHex.slice(3, 5), 16)}, ${parseInt(nextHex.slice(5, 7), 16)})`,
-      `${titleColorAfter} vs ${nextHex}`);
-    check('三个位置用同一个色值（标题 = 侧栏圆点）',
-      String(titleColorAfter) === String(dotAfter), `${titleColorAfter} vs ${dotAfter}`);
+    check('清单改色不会改任务标题字体色（字体色与清单色分离）',
+      String(titleColorAfter) === String(titleColorBefore),
+      `${titleColorBefore} → ${titleColorAfter}`);
 
     // ---- 5. 落库并持久（刷新后仍是新颜色）----
     const persisted = await apiGet(page, `${BASE.replace(/\/$/, '')}/api/reminder/lists`);

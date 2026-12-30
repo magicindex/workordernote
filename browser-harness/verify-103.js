@@ -19,6 +19,16 @@ const BASE = (process.env.APP_URL || APP).replace(/\/$/, '');
 const SHOTS = path.join(__dirname, 'shots');
 if (!fs.existsSync(SHOTS)) fs.mkdirSync(SHOTS, { recursive: true });
 const STAMP = Date.now();
+const LIST_COLOR_RGB = {
+  blue: 'rgb(49, 130, 246)',
+  violet: 'rgb(139, 92, 246)',
+  rose: 'rgb(244, 63, 94)',
+  amber: 'rgb(245, 158, 11)',
+  emerald: 'rgb(16, 185, 129)',
+};
+function listColorRgb(name) {
+  return LIST_COLOR_RGB[name] || LIST_COLOR_RGB.blue;
+}
 
 let passed = 0;
 let failed = 0;
@@ -213,7 +223,7 @@ function parseCsv(text) {
       notes.length > 0 && strays.length === 0,
       JSON.stringify(strays.map((i) => `${i.title}@${i.list_name}`).slice(0, 4)));
 
-    // ---------- 4d. 记事行前面是「清单图标 + 清单颜色」，不是勾选框 ----------
+    // ---------- 4d. 记事行前面是「清单图标 + 清单颜色」，不是勾选框；标题字体色独立 ----------
     // 用户 2026-10-17：「随手记事本 页面，项目列表前边的复选按钮改成 记事本图标，颜色与列表颜色一致」。
     const noteSlot = await page.evaluate(() => {
       const row = [...document.querySelectorAll('.reminder-row')].find((r) => /记事/.test(r.textContent));
@@ -234,9 +244,9 @@ function parseCsv(text) {
     check('记事行前面画的是图标，不再是那个勾选框（无边框、无底色）',
       !!noteSlot && noteSlot.noteClass === true && noteSlot.icon === true && noteSlot.borderWidth === '0px',
       JSON.stringify(noteSlot));
-    check('图标用的是清单颜色（与同一行标题同色）',
-      !!noteSlot && !!noteSlot.iconColor && noteSlot.iconColor === noteSlot.titleColor,
-      JSON.stringify({ icon: noteSlot?.iconColor, title: noteSlot?.titleColor }));
+    check('记事图标用的是记事本清单颜色（与清单色一致，标题字体色独立）',
+      !!noteSlot && !!noteSlot.iconColor && noteSlot.iconColor === listColorRgb(bucket?.color),
+      JSON.stringify({ icon: noteSlot?.iconColor, expected: listColorRgb(bucket?.color), title: noteSlot?.titleColor }));
 
     // ---------- 4d2. 编辑器默认右侧，可切换到左侧 ----------
     await page.evaluate(() => {

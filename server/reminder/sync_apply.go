@@ -160,6 +160,7 @@ func applySyncLists(tx *gorm.DB, snap syncSnapshot, users map[string]database.Us
 				UserID:    owner.ID,
 				Name:      incoming.Name,
 				Color:     incoming.Color,
+				TextColor: incoming.TextColor,
 				Icon:      incoming.Icon,
 				Position:  incoming.Position,
 				IsDefault: false,
@@ -234,9 +235,14 @@ func applySyncLists(tx *gorm.DB, snap syncSnapshot, users map[string]database.Us
 			// 于是清单复活——同时要清掉删除标记。
 			if err := tx.Model(&List{}).Where("id = ?", existing.ID).
 				Updates(map[string]interface{}{
-					"name": incoming.Name, "color": incoming.Color, "icon": incoming.Icon,
-					"position": incoming.Position, "deleted_at": nil, "updated_at": incoming.UpdatedAt,
-					"template": normalizeListTemplate(incoming.Template),
+					"name":       incoming.Name,
+					"color":      incoming.Color,
+					"text_color": incoming.TextColor,
+					"icon":       incoming.Icon,
+					"position":   incoming.Position,
+					"deleted_at": nil,
+					"updated_at": incoming.UpdatedAt,
+					"template":   normalizeListTemplate(incoming.Template),
 				}).Error; err != nil {
 				return nil, err
 			}
@@ -246,9 +252,13 @@ func applySyncLists(tx *gorm.DB, snap syncSnapshot, users map[string]database.Us
 		}
 		if err := tx.Model(&List{}).Where("id = ?", existing.ID).
 			Updates(map[string]interface{}{
-				"name": incoming.Name, "color": incoming.Color, "icon": incoming.Icon,
-				"position": incoming.Position, "updated_at": incoming.UpdatedAt,
-				"template": normalizeListTemplate(incoming.Template),
+				"name":       incoming.Name,
+				"color":      incoming.Color,
+				"text_color": incoming.TextColor,
+				"icon":       incoming.Icon,
+				"position":   incoming.Position,
+				"updated_at": incoming.UpdatedAt,
+				"template":   normalizeListTemplate(incoming.Template),
 			}).Error; err != nil {
 			return nil, err
 		}
@@ -700,6 +710,7 @@ func publishSyncChanges(stats syncApplyStats) {
 func sameList(local *List, incoming syncList) bool {
 	return local.Name == incoming.Name &&
 		local.Color == incoming.Color &&
+		local.TextColor == incoming.TextColor &&
 		local.Icon == incoming.Icon &&
 		local.Position == incoming.Position &&
 		local.Template == normalizeListTemplate(incoming.Template) &&

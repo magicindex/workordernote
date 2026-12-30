@@ -703,7 +703,7 @@ func getReminder(db *gorm.DB, userID, reminderID uint) (ReminderDTO, error) {
 		return ReminderDTO{}, err
 	}
 	dto := ReminderDTO{
-		Reminder: item, ListName: list.Name, ListColor: list.Color, CanDelete: item.UserID == userID,
+		Reminder: item, ListName: list.Name, ListColor: list.Color, ListTextColor: list.TextColor, CanDelete: item.UserID == userID,
 		CompletionNotes: notes[item.ID],
 	}
 	for _, ch := range channels {
@@ -923,9 +923,11 @@ func listReminders(db *gorm.DB, userID uint, view, query string, listIDs []uint,
 	}
 	listNames := make(map[uint]string, len(lists))
 	listColors := make(map[uint]string, len(lists))
+	listTextColors := make(map[uint]string, len(lists))
 	for _, list := range lists {
 		listNames[list.ID] = list.Name
 		listColors[list.ID] = list.Color
+		listTextColors[list.ID] = list.TextColor
 	}
 
 	// 「第几次」：循环项目的完成次数（一条聚合查询覆盖本页所有行，不是逐行查）。
@@ -963,6 +965,7 @@ func listReminders(db *gorm.DB, userID uint, view, query string, listIDs []uint,
 			ChannelTargets: targetsByReminder[row.ID],
 			ListName:       listNames[row.ListID],
 			ListColor:      listColors[row.ListID],
+			ListTextColor:  listTextColors[row.ListID],
 			CycleIndex:     cycle,
 			CanDelete:      row.UserID == userID,
 		})
@@ -1794,6 +1797,7 @@ func listCalendarItems(db *gorm.DB, userID uint, from, to time.Time, listIDs []u
 		if l, ok := listByID[r.ListID]; ok {
 			item.ListName = l.Name
 			item.ListColor = l.Color
+			item.ListTextColor = l.TextColor
 			item.ListIcon = normalizeListIcon(l.Icon)
 		}
 		result = append(result, item)

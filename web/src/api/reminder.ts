@@ -52,7 +52,10 @@ export interface CompletionNote {
 export interface ReminderList {
   id: number
   name: string
+  /** 侧栏圆点 / 清单图标 / 日历色块的清单色 */
   color: string
+  /** 任务标题字体颜色；空串表示跟随主题 */
+  text_color: string
   icon: string
   position: number
   is_default: boolean
@@ -73,8 +76,10 @@ export interface ReminderItem {
   id: number
   list_id: number
   list_name: string
-  /** 所属清单的色名（blue/violet/rose/amber/emerald），列表页用它给标题上色 */
+  /** 所属清单的色名（blue/violet/rose/amber/emerald）；侧栏图标/圆点和日历色块用它 */
   list_color: string
+  /** 所属清单的字体颜色（空串＝跟随主题） */
+  list_text_color: string
   /** 「这是第几次」：循环项目已完成过 N 次，这一次就是第 N+1 次；非循环项目为 0 */
   cycle_index?: number
   title: string
@@ -210,6 +215,8 @@ export interface CalendarItem {
   list_name: string
   /** 色名（blue/violet/rose/amber/emerald），沿用侧栏那套映射上色 */
   list_color: string
+  /** 所属清单的字体颜色（空串＝跟随主题） */
+  list_text_color: string
   /** 清单图标的 key（见 utils/list-icons.ts）：日历格子用图标代替圆点 */
   list_icon: string
   due_at: string
@@ -272,7 +279,7 @@ export interface ChannelStatus {
 
 export const getSummary = () => request.get('/api/reminder/summary')
 export const getLists = () => request.get('/api/reminder/lists')
-export const createList = (data: { name: string; color?: string; icon?: string; template?: 'general' | 'credit_card' }) =>
+export const createList = (data: { name: string; color?: string; text_color?: string; icon?: string; template?: 'general' | 'credit_card' }) =>
   request.post('/api/reminder/lists', data)
 export const updateList = (id: number, data: Partial<ReminderList>) =>
   request.patch(`/api/reminder/lists/${id}`, data)

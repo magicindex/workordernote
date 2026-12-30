@@ -814,9 +814,8 @@
       @confirm="confirmDeleteList"
     />
 
-    <!-- 编辑清单：改名 / 换颜色。颜色是清单的属性，改完侧栏圆点、列表页任务标题、
-         日历格子与详情面板一起变（前两者靠这里的 refreshNavigation + 广播数据变更事件，
-         日历靠监听同一个事件重拉数据）。 -->
+    <!-- 编辑清单：改名 / 换颜色 / 换字体颜色。颜色是清单的属性，改完侧栏圆点、
+         日历格子与详情面板一起变；字体颜色控制任务标题，默认跟随主题。 -->
     <Modal v-model="listEditorOpen" :title="`编辑清单「${listEditorOriginalName}」`">
       <div class="space-y-4">
         <label class="block">
@@ -833,7 +832,7 @@
         <div>
           <span class="text-xs font-bold text-foreground">颜色</span>
           <p class="mt-1 text-[11px] leading-4 text-muted-foreground">
-            这个颜色用于侧栏圆点、清单里的任务标题和日历上的色块；改完立即生效。
+            这个颜色用于侧栏圆点、清单图标和日历上的色块；任务标题的字色用下面的「字体颜色」。
           </p>
           <div class="mt-2 flex flex-wrap items-center gap-2" role="radiogroup" aria-label="清单颜色">
             <button
@@ -854,10 +853,12 @@
           </div>
         </div>
 
+        <ListFontColorPicker v-model="listEditorTextColor" />
+
         <div>
           <span class="text-xs font-bold text-foreground">图标</span>
           <p class="mt-1 text-[11px] leading-4 text-muted-foreground">
-            侧栏与日历里用这个图标标识清单；颜色仍用于任务标题与日历色块。
+            侧栏与日历里用这个图标标识清单；颜色用于侧栏圆点与日历色块。
           </p>
           <div class="mt-2 grid grid-cols-8 gap-1.5 sm:grid-cols-10" role="radiogroup" aria-label="清单图标">
             <button
@@ -906,6 +907,7 @@ import { useAssistantStore } from '../stores/assistant'
 import Modal from '../components/Modal.vue'
 import ListCreateDialog from '../components/ListCreateDialog.vue'
 import ListIcon from '../components/ListIcon.vue'
+import ListFontColorPicker from '../components/ListFontColorPicker.vue'
 import IconPickerDialog from '../components/IconPickerDialog.vue'
 import { LIST_ICONS, listIconSvg } from '../utils/list-icons'
 import { SYSTEM_NAV_DEFAULT_ICONS, SYSTEM_NAV_DEFAULT_LABELS, parseSystemNavMap, systemNavIconKey, systemNavLabel } from '../utils/system-nav'
@@ -1875,13 +1877,15 @@ function notifyDataChanged(scope: string, action: string, targetId: number) {
   window.dispatchEvent(new CustomEvent('reminder-data-changed'))
 }
 
-// ---- 编辑清单（改名 / 换颜色）----
+// ---- 编辑清单（改名 / 换颜色 / 换字体颜色）----
 const listEditorOpen = ref(false)
 const listEditorId = ref(0)
 const listEditorOriginalName = ref('')
 const listEditorName = ref('')
 const listEditorColor = ref<string>('blue')
 const listEditorOriginalColor = ref<string>('blue')
+const listEditorTextColor = ref('')
+const listEditorOriginalTextColor = ref('')
 const listEditorIcon = ref<string>('list')
 const listEditorOriginalIcon = ref<string>('list')
 const listEditorSaving = ref(false)
@@ -1890,6 +1894,7 @@ const listEditorError = ref('')
 const listEditorDirty = computed(() =>
   listEditorName.value.trim() !== listEditorOriginalName.value
   || listEditorColor.value !== listEditorOriginalColor.value
+  || listEditorTextColor.value !== listEditorOriginalTextColor.value
   || listEditorIcon.value !== listEditorOriginalIcon.value,
 )
 
@@ -1899,6 +1904,8 @@ function openListEditor(list: ReminderList) {
   listEditorName.value = list.name
   listEditorColor.value = list.color || 'blue'
   listEditorOriginalColor.value = list.color || 'blue'
+  listEditorTextColor.value = list.text_color || ''
+  listEditorOriginalTextColor.value = list.text_color || ''
   listEditorIcon.value = list.icon || 'list'
   listEditorOriginalIcon.value = list.icon || 'list'
   listEditorError.value = ''
@@ -1915,7 +1922,12 @@ async function submitListEditor() {
   listEditorSaving.value = true
   listEditorError.value = ''
   try {
-    await updateList(listEditorId.value, { name, color: listEditorColor.value, icon: listEditorIcon.value })
+    await updateList(listEditorId.value, {
+      name,
+      color: listEditorColor.value,
+      text_color: listEditorTextColor.value,
+      icon: listEditorIcon.value,
+    })
     listEditorOpen.value = false
     await refreshNavigation()
     // 广播「数据变了」：HomeView 与 CalendarView 监听 reminder-realtime 重拉自己的

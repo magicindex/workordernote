@@ -60,23 +60,28 @@ const setInput = (page, sel, value) => page.evaluate(({ sel, value }) => {
 
 /** 侧栏某一行的图标 key（按清单名找那一行）。 */
 const navIconOf = (page, name) => page.evaluate((name) => {
+  // 默认清单常叫「提醒」，和系统栏目「提醒@他」同名；必须挑带 data-list-icon 的
+  // 那一行，否则会误把系统栏目当成普通清单（2026-12-30 在全新临时账号上复现）。
   const row = [...document.querySelectorAll('.nav-row')]
-    .find((r) => (r.textContent || '').includes(name));
+    .filter((r) => (r.textContent || '').includes(name))
+    .find((r) => !!r.querySelector('[data-list-icon]'));
   const icon = row?.querySelector('[data-list-icon]');
   return icon ? icon.getAttribute('data-list-icon') : null;
 }, name);
 
 /** 侧栏里还有没有老的「颜色圆点」（清单行专用的小圆点）。 */
 const hasLegacyDot = (page, name) => page.evaluate((name) => {
-  const row = [...document.querySelectorAll('.nav-row')]
-    .find((r) => (r.textContent || '').includes(name));
+  const rows = [...document.querySelectorAll('.nav-row')]
+    .filter((r) => (r.textContent || '').includes(name));
+  const row = rows.find((r) => !!r.querySelector('[data-list-icon]')) || rows[0];
   if (!row) return null;
   return !!row.querySelector('span.rounded-full');
 }, name);
 
 const openListMenu = async (page, name) => {
   await page.evaluate((name) => {
-    const row = [...document.querySelectorAll('.nav-row')].find((r) => (r.textContent || '').includes(name));
+    const rows = [...document.querySelectorAll('.nav-row')].filter((r) => (r.textContent || '').includes(name));
+    const row = rows.find((r) => !!r.querySelector('[data-list-icon]')) || rows[0];
     const wrap = row?.closest('.group\\/list') || row?.parentElement;
     wrap?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 200 }));
   }, name);

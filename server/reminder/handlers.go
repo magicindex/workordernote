@@ -302,9 +302,10 @@ func handleListLists(db *gorm.DB) gin.HandlerFunc {
 func handleCreateList(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var in struct {
-			Name  string `json:"name"`
-			Color string `json:"color"`
-			Icon  string `json:"icon"`
+			Name      string `json:"name"`
+			Color     string `json:"color"`
+			TextColor string `json:"text_color"`
+			Icon      string `json:"icon"`
 			// Template 仅为兼容旧客户端保留：现在信用卡是侧栏那个**固定栏目**
 			// （见 card_bucket.go），不在「新建清单」里选模板，所以这里一律建普通清单。
 			Template string `json:"template"`
@@ -325,11 +326,16 @@ func handleCreateList(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, err.Error())
 			return
 		}
+		in.TextColor = strings.TrimSpace(in.TextColor)
+		if err := validateListTextColor(in.TextColor); err != nil {
+			response.ErrorBadRequest(c, err.Error())
+			return
+		}
 		in.Icon = normalizeListIcon(in.Icon)
 		var maxPosition int
 		_ = db.Model(&List{}).Where("user_id = ?", currentUserID(c)).Select("COALESCE(MAX(position), 0)").Scan(&maxPosition).Error
 		list := List{
-			UserID: currentUserID(c), Name: in.Name, Color: in.Color, Icon: in.Icon,
+			UserID: currentUserID(c), Name: in.Name, Color: in.Color, TextColor: in.TextColor, Icon: in.Icon,
 			Position: maxPosition + 1, Template: listTemplateGeneral,
 		}
 		if err := db.Create(&list).Error; err != nil {
@@ -411,11 +417,12 @@ func handleUpdateList(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		var in struct {
-			Name      string `json:"name"`
-			Color     string `json:"color"`
-			Icon      string `json:"icon"`
-			Position  *int   `json:"position"`
-			IsDefault *bool  `json:"is_default"`
+			Name      string  `json:"name"`
+			Color     string  `json:"color"`
+			TextColor *string `json:"text_color"`
+			Icon      string  `json:"icon"`
+			Position  *int    `json:"position"`
+			IsDefault *bool   `json:"is_default"`
 			// 信用卡字段：旧客户端才会传，现在一律忽略（卡片走 /cards 接口，模板不再是清单属性）
 			Template         *string `json:"template"`
 			CardName         *string `json:"card_name"`
@@ -459,6 +466,14 @@ func handleUpdateList(db *gorm.DB) gin.HandlerFunc {
 				return
 			}
 			updates["color"] = in.Color
+		}
+		if in.TextColor != nil {
+			textColor := strings.TrimSpace(*in.TextColor)
+			if err := validateListTextColor(textColor); err != nil {
+				response.ErrorBadRequest(c, err.Error())
+				return
+			}
+			updates["text_color"] = textColor
 		}
 		if strings.TrimSpace(in.Icon) != "" {
 			if !validListIcon(strings.TrimSpace(in.Icon)) {

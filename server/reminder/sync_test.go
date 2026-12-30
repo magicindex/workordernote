@@ -942,3 +942,53 @@ func TestSaveSyncSettingsKeepsExistingToken(t *testing.T) {
 		t.Fatal("太短的令牌应当被拒绝")
 	}
 }
+
+// TestSyncCarriesListTextColor 证明清单的字体颜色（空＝主题）随清单一起同步：
+// 新建时带过去，后续修改也要更新到对端，空串（回到主题）同样要传过去。
+func TestSyncCarriesListTextColor(t *testing.T) {
+	dbA, dbB := newSyncDB(t), newSyncDB(t)
+	userA := seedUser(t, dbA, "王耀辉", "admin")
+	seedUser(t, dbB, "王耀辉", "admin")
+	list := List{UserID: userA.ID, Name: "字体色清单", Color: "violet", TextColor: "rose", Icon: "list"}
+	if err := dbA.Create(&list).Error; err != nil {
+		t.Fatal(err)
+	}
+	syncOnce := func() {
+		t.Helper()
+		snap, err := buildSyncSnapshot(dbA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := applySyncSnapshot(dbB, snap); err != nil {
+			t.Fatal(err)
+		}
+	}
+	findB := func() List {
+		t.Helper()
+		var got List
+		if err := dbB.Where("sync_uid = ?", list.SyncUID).First(&got).Error; err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	syncOnce()
+	if got := findB(); got.TextColor != "rose" {
+		t.Fatalf("新建清单的字体颜色应同步为 rose，实际 %q", got.TextColor)
+	}
+
+	if err := dbA.Model(&List{}).Where("id = ?", list.ID).Update("text_color", "emerald").Error; err != nil {
+		t.Fatal(err)
+	}
+	syncOnce()
+	if got := findB(); got.TextColor != "emerald" {
+		t.Fatalf("修改后的字体颜色应同步为 emerald，实际 %q", got.TextColor)
+	}
+
+	if err := dbA.Model(&List{}).Where("id = ?", list.ID).Update("text_color", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	syncOnce()
+	if got := findB(); got.TextColor != "" {
+		t.Fatalf("清空字体颜色后应同步为主题（空串），实际 %q", got.TextColor)
+	}
+}
