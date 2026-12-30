@@ -72,6 +72,7 @@
           :data-work-ended="task.effective_completed ? 'true' : 'false'"
           :data-work-waiting="task.waiting_next_cycle ? 'true' : 'false'"
           :data-work-next-cycle="task.next_cycle_at || ''"
+          @contextmenu.prevent.stop="openWorkMenu(task, 'main', $event)"
         >
           <div class="flex flex-wrap items-start gap-3 p-3 sm:p-4">
             <button
@@ -134,6 +135,7 @@
               <button type="button" class="work-action" data-work-add-subtask @click="openCreateSub(task)">＋ 新增子任务</button>
               <button type="button" class="work-action" data-work-edit @click="openEdit(task)">编辑</button>
               <button type="button" class="work-action hover:!text-rose-500" data-work-delete @click="askDelete(task)">删除</button>
+              <button type="button" class="work-action" title="更多操作" aria-label="更多操作" data-work-menu @click.stop="openWorkMenu(task, 'main', $event)">⋯</button>
             </div>
           </div>
 
@@ -212,6 +214,7 @@
               :data-work-id="child.id"
               :data-work-ended="child.effective_completed ? 'true' : 'false'"
               :data-work-waiting="child.waiting_next_cycle ? 'true' : 'false'"
+              @contextmenu.prevent.stop="openWorkMenu(child, 'sub', $event)"
             >
               <div class="flex flex-wrap items-start gap-2">
                 <button
@@ -266,6 +269,7 @@
                   <button type="button" class="work-pct" :class="{ 'work-pct-ended': child.effective_completed }" data-work-progress @click="openEdit(child)">{{ child.effective_progress }}%</button>
                   <button type="button" class="work-action" data-work-edit @click="openEdit(child)">设置</button>
                   <button type="button" class="work-action hover:!text-rose-500" data-work-delete @click="askDelete(child)">删除</button>
+                  <button type="button" class="work-action" title="更多操作" aria-label="更多操作" data-work-menu @click.stop="openWorkMenu(child, 'sub', $event)">⋯</button>
                 </div>
               </div>
               <div class="mt-2 flex items-center gap-2">
@@ -398,6 +402,7 @@
                   class="h-1.5 flex-1 accent-amber-500"
                   :class="formWaiting ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'"
                   :disabled="formWaiting"
+                  ref="progressRangeRef"
                   data-work-progress-range
                 />
                 <span class="w-11 shrink-0 text-right text-xs font-extrabold text-foreground" data-work-progress-value>{{ form.progress }}%</span>
@@ -450,17 +455,28 @@
       :loading="deleting"
       @confirm="confirmDelete"
     />
+
+    <ContextMenu
+      v-model:open="workMenu.open"
+      :x="workMenu.x"
+      :y="workMenu.y"
+      :items="workMenuItems"
+      :heading="workMenu.task?.title || ''"
+      @select="onWorkMenuSelect"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
 import Modal from '../components/Modal.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import RepeatNotifySelect from '../components/RepeatNotifySelect.vue'
 import IconPickerDialog from '../components/IconPickerDialog.vue'
 import ListIcon from '../components/ListIcon.vue'
+import ContextMenu from '../components/ContextMenu.vue'
+import type { ContextMenuItem } from '../components/ContextMenu.vue'
 import { updateConfig } from '../api/config'
 import { useAuthStore } from '../stores/auth'
 import {
@@ -474,12 +490,75 @@ import {
   type WorkTask,
 } from '../api/work'
 
+interface WorkClipboardNode {
+  title: string
+  notes: string
+  due_at: string | null
+  repeat_rule: string
+  repeat_notify_minutes: number
+}
+
+interface WorkClipboard {
+  kind: 'main' | 'sub'
+  title: string
+  notes: string
+  due_at: string | null
+  start_at: string | null
+  end_at: string | null
+  repeat_rule: string
+  repeat_notify_minutes: number
+  children: WorkClipboardNode[]
+}
+
+const WORK_CLIPBOARD_KEY = 'workReminder.clipboard.v1'
+
+function readWorkClipboard(): WorkClipboard | null {
+  try {
+    if (typeof localStorage === 'undefined') return null
+    const raw = localStorage.getItem(WORK_CLIPBOARD_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<WorkClipboard> | null
+    if (!parsed || (parsed.kind !== 'main' && parsed.kind !== 'sub') || typeof parsed.title !== 'string') return null
+    return {
+      kind: parsed.kind,
+      title: parsed.title,
+      notes: typeof parsed.notes === 'string' ? parsed.notes : '',
+      due_at: typeof parsed.due_at === 'string' ? parsed.due_at : null,
+      start_at: typeof parsed.start_at === 'string' ? parsed.start_at : null,
+      end_at: typeof parsed.end_at === 'string' ? parsed.end_at : null,
+      repeat_rule: typeof parsed.repeat_rule === 'string' ? parsed.repeat_rule : 'none',
+      repeat_notify_minutes: Number(parsed.repeat_notify_minutes) || 0,
+      children: Array.isArray(parsed.children)
+        ? parsed.children.filter((child): child is WorkClipboardNode => !!child && typeof child.title === 'string').map((child) => ({
+            title: child.title,
+            notes: typeof child.notes === 'string' ? child.notes : '',
+            due_at: typeof child.due_at === 'string' ? child.due_at : null,
+            repeat_rule: typeof child.repeat_rule === 'string' ? child.repeat_rule : 'none',
+            repeat_notify_minutes: Number(child.repeat_notify_minutes) || 0,
+          }))
+        : [],
+    }
+  } catch {
+    return null
+  }
+}
+
+const workClipboard = ref<WorkClipboard | null>(readWorkClipboard())
+
 const authStore = useAuthStore()
 const tasks = ref<WorkTask[]>([])
 const stats = ref<WorkStats>({ main_tasks: 0, subtasks: 0, open: 0, completed: 0, overdue: 0 })
 const loading = ref(true)
 const errorMsg = ref('')
 const notice = ref('')
+const progressRangeRef = ref<HTMLInputElement | null>(null)
+const workMenu = reactive<{
+  open: boolean
+  x: number
+  y: number
+  task: WorkTask | null
+  kind: 'main' | 'sub' | null
+}>({ open: false, x: 0, y: 0, task: null, kind: null })
 
 const iconPickerOpen = ref(false)
 const draggingChildId = ref(0)
@@ -696,6 +775,226 @@ function toggleExpanded(id: number) {
   if (next.has(id)) next.delete(id)
   else next.add(id)
   expandedTaskIds.value = next
+}
+
+
+const WORK_MENU_ICONS = {
+  edit: '<svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3Z" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  progress: '<svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><path d="M5 19v-7m7 7V5m7 14v-4" stroke-width="1.9" stroke-linecap="round"/></svg>',
+  check: '<svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><path d="m5 12.5 4.5 4.5L19 7" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><rect x="9" y="9" width="10" height="11" rx="2" stroke-width="1.7"/><path d="M5 15V5a2 2 0 0 1 2-2h8" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  paste: '<svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><rect x="6" y="5" width="12" height="15" rx="2" stroke-width="1.7"/><path d="M9 5a3 3 0 0 1 6 0M9 12h6M9 16h4" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  toggle: '<svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><path d="m9 6 6 6-6 6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  add: '<svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><path d="M12 5v14M5 12h14" stroke-width="2" stroke-linecap="round"/></svg>',
+  delete: '<svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><path d="M4 7h16M9 7V4h6v3m3 0-1 14H7L6 7m4 4v6m4-6v6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+}
+
+function openWorkMenu(task: WorkTask, kind: 'main' | 'sub', event: MouseEvent) {
+  workMenu.x = event.clientX || 0
+  workMenu.y = event.clientY || 0
+  workMenu.task = task
+  workMenu.kind = kind
+  workMenu.open = true
+}
+
+const workMenuItems = computed<ContextMenuItem[]>(() => {
+  const target = workMenu.task
+  const kind = workMenu.kind
+  if (!target || !kind) return []
+  const isMain = kind === 'main'
+  const hasChildren = isMain && target.children.length > 0
+  const waiting = target.waiting_next_cycle
+  const clip = workClipboard.value
+  const pasteDisabled = !clip || (clip.kind === 'main' && !isMain)
+  const pasteTitle = !clip
+    ? '先复制一个任务'
+    : (clip.kind === 'main' && !isMain)
+      ? '主任务只能粘贴到主任务卡片上'
+      : `粘贴「${clip.title}」`
+  const items: ContextMenuItem[] = [
+    { key: 'edit', label: '编辑', icon: WORK_MENU_ICONS.edit },
+    {
+      key: 'progress', label: '进度', icon: WORK_MENU_ICONS.progress,
+      disabled: hasChildren || waiting,
+      title: hasChildren ? '主任务进度由子任务自动计算' : waiting ? '本轮已完成，等待下次循环' : '设置完成进度',
+    },
+  ]
+  if (!hasChildren) {
+    items.push({
+      key: 'complete',
+      label: target.effective_completed ? '取消完成' : '标记完成',
+      icon: WORK_MENU_ICONS.check,
+      disabled: waiting,
+      title: waiting ? '本轮已完成，等待下次循环' : (target.effective_completed ? '恢复为未完成' : '标记为已完成'),
+    })
+  }
+  items.push(
+    { key: 'copy', label: '复制', icon: WORK_MENU_ICONS.copy, title: hasChildren ? '复制主任务及子任务' : '复制任务' },
+    { key: 'paste', label: '粘贴', icon: WORK_MENU_ICONS.paste, disabled: pasteDisabled, title: pasteTitle },
+  )
+  if (hasChildren) {
+    items.push({
+      key: 'toggle', label: isExpanded(target.id) ? '收起子任务' : '展开子任务',
+      icon: WORK_MENU_ICONS.toggle,
+    })
+  }
+  if (isMain) {
+    items.push({ key: 'add-sub', label: '新增子任务', icon: WORK_MENU_ICONS.add })
+  }
+  items.push({ key: 'delete', label: '删除', icon: WORK_MENU_ICONS.delete, danger: true })
+  return items
+})
+
+function onWorkMenuSelect(key: string) {
+  const task = workMenu.task
+  const kind = workMenu.kind
+  if (!task || !kind) return
+  if (key === 'edit') openEdit(task)
+  else if (key === 'progress') openProgressEditor(task)
+  else if (key === 'complete') void toggleDone(task)
+  else if (key === 'copy') copyWorkTask(task, kind)
+  else if (key === 'paste') void pasteWorkTask(task, kind)
+  else if (key === 'toggle') toggleExpanded(task.id)
+  else if (key === 'add-sub') openCreateSub(task)
+  else if (key === 'delete') askDelete(task)
+}
+
+function copiedTitle(title: string) {
+  const suffix = '（副本）'
+  const chars = Array.from(title || '')
+  const max = 200 - Array.from(suffix).length
+  return (chars.length > max ? chars.slice(0, max).join('') : (title || '')) + suffix
+}
+
+function clampIsoToRange(value: string | null, start: string | null, end: string | null) {
+  if (!value || !start || !end) return value
+  const t = new Date(value).getTime()
+  const s = new Date(start).getTime()
+  const e = new Date(end).getTime()
+  if (Number.isNaN(t) || Number.isNaN(s) || Number.isNaN(e)) return value
+  if (t < s) return new Date(s).toISOString()
+  if (t > e) return new Date(e).toISOString()
+  return value
+}
+
+function copyWorkTask(task: WorkTask, kind: 'main' | 'sub') {
+  const snapshot: WorkClipboard = {
+    kind,
+    title: task.title,
+    notes: task.notes || '',
+    due_at: task.due_at,
+    start_at: task.start_at,
+    end_at: task.end_at,
+    repeat_rule: task.repeat_rule || 'none',
+    repeat_notify_minutes: task.repeat_notify_minutes || 0,
+    children: kind === 'main'
+      ? task.children.map((child) => ({
+          title: child.title,
+          notes: child.notes || '',
+          due_at: child.due_at,
+          repeat_rule: child.repeat_rule || 'none',
+          repeat_notify_minutes: child.repeat_notify_minutes || 0,
+        }))
+      : [],
+  }
+  workClipboard.value = snapshot
+  try { localStorage.setItem(WORK_CLIPBOARD_KEY, JSON.stringify(snapshot)) } catch { /* 忽略本地存储失败 */ }
+  notice.value = kind === 'main'
+    ? (task.children.length ? '已复制主任务及子任务' : '已复制主任务')
+    : '已复制子任务'
+  setTimeout(() => { notice.value = '' }, 2600)
+}
+
+async function pasteWorkTask(target: WorkTask, kind: 'main' | 'sub') {
+  const clip = workClipboard.value
+  if (!clip) return
+  if (clip.kind === 'main' && kind === 'sub') return
+  errorMsg.value = ''
+  try {
+    if (clip.kind === 'main') {
+      const res = await createWorkTask({
+        title: copiedTitle(clip.title),
+        notes: clip.notes,
+        due_at: clip.due_at,
+        start_at: clip.start_at,
+        end_at: clip.end_at,
+        repeat_rule: clip.repeat_rule,
+        repeat_notify_minutes: clip.repeat_notify_minutes,
+        parent_id: 0,
+        progress: 0,
+      })
+      const created = (res.data?.data || null) as WorkTask | null
+      if (!created?.id) throw new Error('粘贴失败')
+      try {
+        for (const child of clip.children) {
+          await createWorkTask({
+            title: child.title,
+            notes: child.notes,
+            due_at: clampIsoToRange(child.due_at, clip.start_at, clip.end_at),
+            repeat_rule: child.repeat_rule,
+            repeat_notify_minutes: child.repeat_notify_minutes,
+            parent_id: created.id,
+            progress: 0,
+          })
+        }
+      } catch (childErr) {
+        await deleteWorkTask(created.id).catch(() => {})
+        throw childErr
+      }
+      if (clip.children.length) {
+        const next = new Set(expandedTaskIds.value)
+        next.add(created.id)
+        expandedTaskIds.value = next
+      }
+      notice.value = '已粘贴主任务'
+    } else {
+      let parentId = 0
+      let parentStart: string | null = null
+      let parentEnd: string | null = null
+      if (kind === 'main') {
+        parentId = target.id
+        parentStart = target.start_at
+        parentEnd = target.end_at
+      } else {
+        parentId = target.parent_id
+        const parent = findTask(target.parent_id)
+        parentStart = parent?.start_at || null
+        parentEnd = parent?.end_at || null
+      }
+      await createWorkTask({
+        title: copiedTitle(clip.title),
+        notes: clip.notes,
+        due_at: clampIsoToRange(clip.due_at, parentStart, parentEnd),
+        start_at: null,
+        end_at: null,
+        repeat_rule: clip.repeat_rule,
+        repeat_notify_minutes: clip.repeat_notify_minutes,
+        parent_id: parentId,
+        progress: 0,
+      })
+      const next = new Set(expandedTaskIds.value)
+      next.add(parentId)
+      expandedTaskIds.value = next
+      notice.value = '已粘贴子任务'
+    }
+    await loadTasks(true)
+    setTimeout(() => { notice.value = '' }, 2600)
+  } catch (err: any) {
+    await loadTasks(true)
+    errorMsg.value = err?.response?.data?.message || err?.message || '粘贴失败'
+  }
+}
+
+function openProgressEditor(task: WorkTask) {
+  openEdit(task)
+  nextTick(() => {
+    window.setTimeout(() => {
+      const el = progressRangeRef.value
+      if (!el) return
+      el.focus({ preventScroll: true })
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }, 80)
+  })
 }
 
 async function loadTasks(silent = false) {

@@ -45,6 +45,8 @@ export interface WorkTaskInput {
   notes?: string
   parent_id?: number
   due_at?: string | null
+  start_at?: string | null
+  end_at?: string | null
   repeat_rule?: string
   repeat_notify_minutes?: number
   progress?: number
