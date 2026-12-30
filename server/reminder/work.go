@@ -157,6 +157,14 @@ type workTaskInput struct {
 	Version             uint       `json:"version"`
 }
 
+// workOrderInput 是「拖动排序」提交的同级任务顺序。parent_id=0 表示主任务之间，
+// >0 表示某个主任务下的子任务；ids 必须是当前这一级全部任务的 id（不允许只交一部分，
+// 否则少交的那些会被挤到末尾，顺序会莫名其妙变）。
+type workOrderInput struct {
+	ParentID uint   `json:"parent_id"`
+	IDs      []uint `json:"ids"`
+}
+
 func normalizeWorkText(title, notes string) (string, string, error) {
 	title = strings.TrimSpace(title)
 	notes = strings.TrimSpace(notes)
@@ -663,6 +671,83 @@ func getWorkTaskDTO(db *gorm.DB, userID, id uint) (WorkTaskDTO, error) {
 		}
 	}
 	return workTaskDTOFromRow(row, children), nil
+}
+
+// reorderWorkTasks 按前端提交的 id 顺序重写同级任务的 position。只允许同一用户、
+// 同一父任务下的 kind=work 行；顺序有变时逐行推进 version/updated_at，双机同步才会
+// 把新顺序带过去。顺序没变时直接返回，不产生无意义的同步改写。
+func reorderWorkTasks(db *gorm.DB, userID, parentID uint, ids []uint) error {
+	if len(ids) == 0 {
+		return errors.New("缺少任务顺序")
+	}
+	if parentID > 0 {
+		if _, err := loadWorkParent(db, userID, parentID); err != nil {
+			return err
+		}
+	}
+	var siblings []Reminder
+	if err := db.Where("user_id = ? AND kind = ? AND parent_id = ? AND deleted_at IS NULL", userID, KindWork, parentID).
+		Order("position ASC, id ASC").Find(&siblings).Error; err != nil {
+		return err
+	}
+	if len(siblings) == 0 {
+		return errors.New("没有可排序的任务")
+	}
+	if len(ids) != len(siblings) {
+		return errors.New("任务顺序已变化，请刷新后重试")
+	}
+	valid := make(map[uint]bool, len(siblings))
+	for _, sibling := range siblings {
+		valid[sibling.ID] = true
+	}
+	seen := make(map[uint]bool, len(ids))
+	for _, id := range ids {
+		if !valid[id] || seen[id] {
+			return errors.New("任务顺序已变化，请刷新后重试")
+		}
+		seen[id] = true
+	}
+	same := true
+	for i, sibling := range siblings {
+		if sibling.ID != ids[i] {
+			same = false
+			break
+		}
+	}
+	if same {
+		return nil
+	}
+	now := time.Now()
+	return db.Transaction(func(tx *gorm.DB) error {
+		for i, id := range ids {
+			if err := tx.Model(&Reminder{}).
+				Where("id = ? AND user_id = ? AND kind = ? AND parent_id = ?", id, userID, KindWork, parentID).
+				Updates(map[string]interface{}{
+					"position":   i + 1,
+					"version":    gorm.Expr("version + 1"),
+					"updated_at": now,
+				}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func handleReorderWorkTasks(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var in workOrderInput
+		if err := c.ShouldBindJSON(&in); err != nil {
+			response.ErrorBadRequest(c, "排序参数无效")
+			return
+		}
+		if err := reorderWorkTasks(db, currentUserID(c), in.ParentID, in.IDs); err != nil {
+			writeServiceError(c, err)
+			return
+		}
+		publishDataChanged(currentUserID(c), "reminder", "reordered", in.ParentID, originClientID(c))
+		response.Success(c, gin.H{"ordered": len(in.IDs)})
+	}
 }
 
 func handleListWorkTasks(db *gorm.DB) gin.HandlerFunc {

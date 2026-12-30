@@ -66,17 +66,48 @@
           v-for="task in tasks"
           :key="task.id"
           class="surface overflow-hidden rounded-2xl"
+          :class="{ 'overflow-visible': draggingParentId === task.id }"
           data-work-task="main"
           :data-work-id="task.id"
         >
           <div class="flex flex-wrap items-start gap-3 p-3 sm:p-4">
+            <button
+              v-if="task.children.length"
+              type="button"
+              class="work-collapse-toggle"
+              :aria-expanded="isExpanded(task.id) ? 'true' : 'false'"
+              :aria-label="isExpanded(task.id) ? '收起子任务' : '展开子任务'"
+              :title="isExpanded(task.id) ? '收起子任务' : '展开子任务'"
+              data-work-collapse-toggle
+              @click="toggleExpanded(task.id)"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="h-3.5 w-3.5 transition-transform"
+                :class="{ 'rotate-90': isExpanded(task.id) }"
+                fill="none"
+                stroke="currentColor"
+                aria-hidden="true"
+              >
+                <path d="m9 6 6 6-6 6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
             <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-300">
               <ListIcon :name="authStore.workReminderIcon" :size="18" />
             </span>
             <div class="min-w-0 flex-1">
-              <p class="text-[10px] font-bold tracking-[0.12em] text-muted-foreground">工作安排 · 主任务</p>
-              <h2 class="mt-0.5 break-words text-sm font-extrabold leading-5 text-foreground" data-work-title>{{ task.title }}</h2>
-              <p v-if="task.notes" class="mt-1 whitespace-pre-line break-words text-[11px] leading-4 text-muted-foreground" data-work-notes>{{ task.notes }}</p>
+              <p class="text-[10px] font-bold tracking-[0.12em] text-muted-foreground">
+                工作安排 · 主任务
+                <span
+                  v-if="task.children.length"
+                  class="ml-1.5 inline-flex rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-bold tracking-normal text-muted-foreground"
+                  data-work-subcount
+                >{{ task.children.length }} 个子任务</span>
+              </p>
+              <div class="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <h2 class="break-words text-sm font-extrabold leading-5 text-foreground" data-work-title>{{ task.title }}</h2>
+                <p v-if="task.notes" class="min-w-0 flex-1 whitespace-pre-line break-words text-[11px] leading-4 text-muted-foreground" data-work-notes>{{ task.notes }}</p>
+              </div>
             </div>
             <div class="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
               <span v-if="task.children.length" class="work-pct" data-work-main-progress>{{ task.effective_progress }}%</span>
@@ -120,20 +151,37 @@
               <button type="button" class="work-pct" data-work-progress @click="openEdit(task)">{{ task.effective_progress }}%</button>
             </div>
           </div>
-          <p v-else class="mx-3 mb-3 text-[11px] leading-4 text-muted-foreground sm:mx-4 sm:mb-4" data-work-main-hint>
+          <p v-else v-show="isExpanded(task.id)" class="mx-3 mb-3 text-[11px] leading-4 text-muted-foreground sm:mx-4 sm:mb-4" data-work-main-hint>
             主任务下已有 {{ task.children.length }} 个子任务，提醒时间与重复周期由各子任务单独设置；主任务进度自动计算。
           </p>
 
           <!-- 子任务：像图样一样缩进挂在主任务下，每一行自己设提醒时间、进度、重复周期 -->
-          <div v-if="task.children.length" class="mx-3 mb-3 space-y-2 border-l-2 border-amber-400/40 pl-3 sm:mx-4 sm:mb-4 sm:pl-4" data-work-children>
+          <div v-if="task.children.length" v-show="isExpanded(task.id)" class="mx-3 mb-3 space-y-2 border-l-2 border-amber-400/40 pl-3 sm:mx-4 sm:mb-4 sm:pl-4" data-work-children>
             <div
               v-for="child in task.children"
               :key="child.id"
               class="rounded-xl border border-border/60 bg-surface/60 p-2.5 sm:p-3"
+              :class="{ 'work-subtask-dragging': draggingChildId === child.id }"
               data-work-task="subtask"
               :data-work-id="child.id"
             >
               <div class="flex flex-wrap items-start gap-2">
+                <button
+                  v-if="task.children.length > 1"
+                  type="button"
+                  class="work-drag-handle"
+                  title="按住拖动排序"
+                  aria-label="按住拖动排序子任务"
+                  data-work-subtask-handle
+                  @pointerdown="startSubtaskDrag($event, task, child)"
+                  @click.stop
+                >
+                  <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="currentColor" aria-hidden="true">
+                    <circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/>
+                    <circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/>
+                    <circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/>
+                  </svg>
+                </button>
                 <button
                   type="button"
                   class="work-check"
@@ -149,12 +197,14 @@
                 </button>
                 <div class="min-w-0 flex-1">
                   <p class="text-[10px] font-bold tracking-[0.12em] text-muted-foreground">工作安排 · 子任务</p>
-                  <p
-                    class="mt-0.5 break-words text-[13px] font-bold leading-5 text-foreground"
-                    :class="{ 'text-muted-foreground line-through': child.effective_completed }"
-                    data-work-title
-                  >{{ child.title }}</p>
-                  <p v-if="child.notes" class="mt-0.5 whitespace-pre-line break-words text-[11px] leading-4 text-muted-foreground" data-work-notes>{{ child.notes }}</p>
+                  <div class="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                    <p
+                      class="break-words text-[13px] font-bold leading-5 text-foreground"
+                      :class="{ 'text-muted-foreground line-through': child.effective_completed }"
+                      data-work-title
+                    >{{ child.title }}</p>
+                    <p v-if="child.notes" class="min-w-0 flex-1 whitespace-pre-line break-words text-[11px] leading-4 text-muted-foreground" data-work-notes>{{ child.notes }}</p>
+                  </div>
                 </div>
                 <div class="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
                   <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(child) }" data-work-due @click="openEdit(child)">
@@ -311,7 +361,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
 import Modal from '../components/Modal.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -324,6 +374,7 @@ import {
   createWorkTask,
   deleteWorkTask,
   getWorkTasks,
+  reorderWorkTasks,
   setWorkTaskProgress,
   updateWorkTask,
   type WorkStats,
@@ -338,6 +389,11 @@ const errorMsg = ref('')
 const notice = ref('')
 
 const iconPickerOpen = ref(false)
+const draggingChildId = ref(0)
+const draggingParentId = ref(0)
+const reordering = ref(false)
+// 主任务卡片默认折叠（只显示标题/进度/操作）；展开过的主任务在当前页面内保持展开。
+const expandedTaskIds = ref<Set<number>>(new Set())
 const formOpen = ref(false)
 const saving = ref(false)
 const formError = ref('')
@@ -418,6 +474,17 @@ function findTask(id: number): WorkTask | null {
   return null
 }
 
+function isExpanded(id: number) {
+  return expandedTaskIds.value.has(id)
+}
+
+function toggleExpanded(id: number) {
+  const next = new Set(expandedTaskIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expandedTaskIds.value = next
+}
+
 async function loadTasks(silent = false) {
   if (!silent) loading.value = true
   errorMsg.value = ''
@@ -426,6 +493,13 @@ async function loadTasks(silent = false) {
     const payload = (res.data?.data || {}) as { tasks?: WorkTask[]; stats?: WorkStats }
     tasks.value = Array.isArray(payload.tasks) ? payload.tasks : []
     stats.value = payload.stats || { main_tasks: 0, subtasks: 0, open: 0, completed: 0, overdue: 0 }
+    // 只保留仍然存在且还有子任务的主任务展开状态（删掉/没有子任务的不再占着）。
+    if (expandedTaskIds.value.size) {
+      const keep = new Set(tasks.value.filter((task) => task.children.length > 0).map((task) => task.id))
+      const next = new Set<number>()
+      for (const id of expandedTaskIds.value) if (keep.has(id)) next.add(id)
+      expandedTaskIds.value = next
+    }
   } catch (err: any) {
     errorMsg.value = err?.response?.data?.message || '读取工作提醒失败'
   } finally {
@@ -478,6 +552,126 @@ function openEdit(task: WorkTask) {
   formOpen.value = true
 }
 
+type SubtaskDrag = {
+  parentId: number
+  childId: number
+  pointerId: number
+  startY: number
+  card: HTMLElement
+  container: HTMLElement
+  originalIndex: number
+  targetIndex: number
+  moved: boolean
+  centerOffset: number
+}
+let subtaskDrag: SubtaskDrag | null = null
+
+/**
+ * 子任务拖动排序（用指针事件，桌面鼠标与手机触摸都可用）：
+ * 拖的是左侧的六点把手，拖动时整张卡片做 translateY 位移，不移动 DOM；
+ * 松手时按「拖到的位置」重排数组并保存。这样卡片高度不一样也不会算错位置。
+ */
+function startSubtaskDrag(event: PointerEvent, parent: WorkTask, child: WorkTask) {
+  if (reordering.value || subtaskDrag) return
+  if (event.pointerType === 'mouse' && event.button !== 0) return
+  const handle = event.currentTarget as HTMLElement | null
+  const card = handle?.closest('[data-work-task="subtask"]') as HTMLElement | null
+  const container = handle?.closest('[data-work-children]') as HTMLElement | null
+  if (!handle || !card || !container) return
+  const cards = Array.from(container.querySelectorAll<HTMLElement>(':scope > [data-work-task="subtask"]'))
+  const originalIndex = cards.indexOf(card)
+  if (originalIndex < 0) return
+  event.preventDefault()
+  const rect = card.getBoundingClientRect()
+  subtaskDrag = {
+    parentId: parent.id,
+    childId: child.id,
+    pointerId: event.pointerId,
+    startY: event.clientY,
+    card,
+    container,
+    originalIndex,
+    targetIndex: originalIndex,
+    moved: false,
+    centerOffset: rect.top + rect.height / 2 - event.clientY,
+  }
+  draggingChildId.value = child.id
+  draggingParentId.value = parent.id
+  card.classList.add('work-subtask-dragging')
+  window.addEventListener('pointermove', onSubtaskDragMove, { passive: false })
+  window.addEventListener('pointerup', endSubtaskDrag)
+  window.addEventListener('pointercancel', cancelSubtaskDrag)
+}
+
+function onSubtaskDragMove(event: PointerEvent) {
+  if (!subtaskDrag || event.pointerId !== subtaskDrag.pointerId) return
+  event.preventDefault()
+  const delta = event.clientY - subtaskDrag.startY
+  if (!subtaskDrag.moved && Math.abs(delta) < 4) return
+  subtaskDrag.moved = true
+  subtaskDrag.card.style.transform = `translate3d(0, ${delta}px, 0)`
+  const cards = Array.from(subtaskDrag.container.querySelectorAll<HTMLElement>(':scope > [data-work-task="subtask"]'))
+  const dragCenter = event.clientY + subtaskDrag.centerOffset
+  let target = 0
+  for (const card of cards) {
+    if (card === subtaskDrag.card) continue
+    const rect = card.getBoundingClientRect()
+    if (dragCenter > rect.top + rect.height / 2) target += 1
+    else break
+  }
+  subtaskDrag.targetIndex = target
+}
+
+function cleanupSubtaskDrag() {
+  if (!subtaskDrag) return
+  window.removeEventListener('pointermove', onSubtaskDragMove)
+  window.removeEventListener('pointerup', endSubtaskDrag)
+  window.removeEventListener('pointercancel', cancelSubtaskDrag)
+  subtaskDrag.card.style.transform = ''
+  subtaskDrag.card.classList.remove('work-subtask-dragging')
+  subtaskDrag = null
+  draggingChildId.value = 0
+  draggingParentId.value = 0
+}
+
+function cancelSubtaskDrag(event: PointerEvent) {
+  if (!subtaskDrag || event.pointerId !== subtaskDrag.pointerId) return
+  cleanupSubtaskDrag()
+}
+
+function endSubtaskDrag(event: PointerEvent) {
+  if (!subtaskDrag || event.pointerId !== subtaskDrag.pointerId) return
+  const { parentId, childId, originalIndex, targetIndex, moved } = subtaskDrag
+  cleanupSubtaskDrag()
+  if (!moved || targetIndex === originalIndex) return
+  const main = tasks.value.find((task) => task.id === parentId)
+  if (!main) return
+  const from = main.children.findIndex((child) => child.id === childId)
+  if (from < 0) return
+  const [item] = main.children.splice(from, 1)
+  main.children.splice(targetIndex, 0, item)
+  void persistSubtaskOrder(main)
+}
+
+async function persistSubtaskOrder(main: WorkTask) {
+  if (reordering.value) return
+  reordering.value = true
+  errorMsg.value = ''
+  try {
+    const res = await reorderWorkTasks(main.id, main.children.map((child) => child.id))
+    if (res.data?.code !== 0) throw new Error(res.data?.message || '保存顺序失败')
+    notice.value = '子任务顺序已保存'
+    setTimeout(() => { notice.value = '' }, 2600)
+    await loadTasks(true)
+  } catch (err: any) {
+    const message = err?.response?.data?.message || err?.message || '保存顺序失败'
+    await loadTasks(true)
+    errorMsg.value = message
+  } finally {
+    reordering.value = false
+  }
+}
+
 async function saveWorkIcon(icon: string) {
   if (!icon) return
   errorMsg.value = ''
@@ -524,6 +718,12 @@ async function saveForm() {
       }
     } else {
       await createWorkTask({ ...payload, parent_id: form.parentId, progress: form.progress })
+      // 给主任务新增子任务后展开它，方便马上看到/继续加；页面刷新后仍按默认折叠。
+      if (form.parentId > 0) {
+        const next = new Set(expandedTaskIds.value)
+        next.add(form.parentId)
+        expandedTaskIds.value = next
+      }
     }
     formOpen.value = false
     await loadTasks(true)
@@ -587,6 +787,7 @@ watch(() => form.dueLocal, (value) => {
 })
 
 onMounted(() => { void loadTasks() })
+onBeforeUnmount(() => { cleanupSubtaskDrag() })
 </script>
 
 <style scoped>
@@ -613,6 +814,18 @@ onMounted(() => { void loadTasks() })
 }
 .work-action {
   @apply rounded-lg px-2 py-1 text-[11px] font-bold text-muted-foreground transition hover:bg-muted hover:text-foreground;
+}
+.work-drag-handle {
+  @apply mt-0.5 flex h-5 w-4 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/55 transition hover:bg-muted hover:text-foreground active:cursor-grabbing;
+  touch-action: none;
+}
+.work-collapse-toggle {
+  @apply mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground;
+}
+.work-subtask-dragging {
+  @apply relative z-10 cursor-grabbing shadow-lg ring-2 ring-amber-400/40;
+  will-change: transform;
+  user-select: none;
 }
 .work-check {
   @apply mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-transparent transition;

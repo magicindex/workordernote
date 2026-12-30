@@ -302,3 +302,49 @@ func TestWorkReminderIconConfig(t *testing.T) {
 		t.Fatal("不存在的图标应被拒绝")
 	}
 }
+
+func TestReorderWorkSubtasks(t *testing.T) {
+	cleanup := testDB(t)
+	defer cleanup()
+
+	const userID = 53
+	main, err := createWorkTask(appDB, userID, workTaskInput{Title: "排序主任务", RepeatRule: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var children []WorkTaskDTO
+	for _, title := range []string{"子任务A", "子任务B", "子任务C"} {
+		child, err := createWorkTask(appDB, userID, workTaskInput{Title: title, ParentID: main.ID, RepeatRule: "none"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		children = append(children, child)
+	}
+	if err := reorderWorkTasks(appDB, userID, main.ID, []uint{children[2].ID, children[0].ID, children[1].ID}); err != nil {
+		t.Fatalf("reorder subtasks: %v", err)
+	}
+	tasks, _, err := listWorkTasks(appDB, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 || len(tasks[0].Children) != 3 {
+		t.Fatalf("unexpected tree: %+v", tasks)
+	}
+	got := []string{tasks[0].Children[0].Title, tasks[0].Children[1].Title, tasks[0].Children[2].Title}
+	want := []string{"子任务C", "子任务A", "子任务B"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("order = %v, want %v", got, want)
+		}
+	}
+	// 子任务必须交全：少交或重复都不接受，避免悄悄把漏掉的挤到末尾。
+	if err := reorderWorkTasks(appDB, userID, main.ID, []uint{children[0].ID, children[1].ID}); err == nil {
+		t.Fatal("少交子任务应被拒绝")
+	}
+	if err := reorderWorkTasks(appDB, userID, main.ID, []uint{children[0].ID, children[0].ID, children[1].ID}); err == nil {
+		t.Fatal("重复子任务应被拒绝")
+	}
+	if err := reorderWorkTasks(appDB, userID, main.ID, []uint{main.ID, children[0].ID, children[1].ID}); err == nil {
+		t.Fatal("混入非子任务应被拒绝")
+	}
+}

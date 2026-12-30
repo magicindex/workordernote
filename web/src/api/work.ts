@@ -48,4 +48,7 @@ export const getWorkTasks = () => request.get('/api/reminder/work/tasks')
 export const createWorkTask = (payload: WorkTaskInput) => request.post('/api/reminder/work/tasks', payload)
 export const updateWorkTask = (id: number, payload: WorkTaskInput) => request.patch(`/api/reminder/work/tasks/${id}`, payload)
 export const setWorkTaskProgress = (id: number, progress: number) => request.post(`/api/reminder/work/tasks/${id}/progress`, { progress })
+/** 拖动排序：提交同一级任务的完整 id 顺序（主任务 parent_id=0，子任务传所属主任务 id） */
+export const reorderWorkTasks = (parentId: number, ids: number[]) =>
+  request.post('/api/reminder/work/tasks/order', { parent_id: parentId, ids })
 export const deleteWorkTask = (id: number) => request.delete(`/api/reminder/work/tasks/${id}`)

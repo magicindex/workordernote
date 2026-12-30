@@ -212,6 +212,15 @@ const clickEl = (page, selector) => page.evaluate((selector) => {
     });
     check('子任务可改为不重复', patched.status === 200, JSON.stringify(patched.body).slice(0, 300));
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitFor(page, (title) => [...document.querySelectorAll('[data-work-task="main"] [data-work-title]')]
+      .some((el) => (el.textContent || '').trim() === title), 12000, MAIN_TITLE);
+    // 主任务卡片默认折叠，刷新后先展开再操作子任务。
+    await page.evaluate((title) => {
+      const card = [...document.querySelectorAll('[data-work-task="main"]')]
+        .find((el) => (el.querySelector('[data-work-title]')?.textContent || '').trim() === title);
+      card?.querySelector('[data-work-collapse-toggle]')?.click();
+    }, MAIN_TITLE);
+    await sleep(300);
     await waitFor(page, (title) => [...document.querySelectorAll('[data-work-task="subtask"] [data-work-title]')]
       .some((el) => (el.textContent || '').trim() === title), 12000, SUB_TITLE);
     await page.evaluate((title) => {

@@ -62,6 +62,8 @@ func setupAuthRoutes(api *gin.RouterGroup, db *gorm.DB) {
 	// 数据仍是 kind=work 的提醒，读写按 user_id 隔离。
 	group.GET("/work/tasks", handleListWorkTasks(db))
 	group.POST("/work/tasks", handleCreateWorkTask(db))
+	// 子任务拖动排序：提交同级任务的完整 id 顺序。静态路径放在 :id 路由前，避免歧义。
+	group.POST("/work/tasks/order", handleReorderWorkTasks(db))
 	group.PATCH("/work/tasks/:id", handleUpdateWorkTask(db))
 	group.POST("/work/tasks/:id/progress", handleSetWorkProgress(db))
 	group.DELETE("/work/tasks/:id", handleDeleteWorkTask(db))
