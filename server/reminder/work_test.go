@@ -348,3 +348,93 @@ func TestReorderWorkSubtasks(t *testing.T) {
 		t.Fatal("混入非子任务应被拒绝")
 	}
 }
+
+func TestWorkRepeatingEndsUntilNextCycle(t *testing.T) {
+	cleanup := testDB(t)
+	defer cleanup()
+
+	const userID = 54
+	due := time.Now().Add(2 * time.Hour).Truncate(time.Second)
+	main, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "每日巡检", DueAt: &due, RepeatRule: "daily",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := setWorkTaskProgress(appDB, userID, main.ID, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !item.EffectiveCompleted || !item.WaitingNextCycle || item.EffectiveProgress != 100 {
+		t.Fatalf("重复任务完成后应显示为结束、等待下一次循环: %+v", item)
+	}
+	if item.DueAt == nil || !item.DueAt.After(time.Now()) || item.NextCycleAt == nil {
+		t.Fatalf("下一轮时间应在未来并写入 next_cycle_at: %+v", item)
+	}
+	// 下一次循环的提醒时间到达后（这里把 due_at 拨到过去模拟时间到点）应恢复活动。
+	past := time.Now().Add(-time.Minute)
+	if err := appDB.Model(&Reminder{}).Where("id = ?", main.ID).Update("due_at", past).Error; err != nil {
+		t.Fatal(err)
+	}
+	dto, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dto.EffectiveCompleted || dto.WaitingNextCycle || dto.EffectiveProgress != 0 {
+		t.Fatalf("到达下一轮时间后应恢复未完成/活动状态: %+v", dto)
+	}
+}
+
+func TestWorkRepeatingChildKeepsParentEndedUntilNextCycle(t *testing.T) {
+	cleanup := testDB(t)
+	defer cleanup()
+
+	const userID = 55
+	due := time.Now().Add(2 * time.Hour).Truncate(time.Second)
+	main, err := createWorkTask(appDB, userID, workTaskInput{Title: "计划", RepeatRule: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repeatChild, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "每年填报", ParentID: main.ID, DueAt: &due, RepeatRule: "yearly",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	onceChild, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "一次性准备", ParentID: main.ID, DueAt: &due, RepeatRule: "none",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setWorkTaskProgress(appDB, userID, repeatChild.ID, 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setWorkTaskProgress(appDB, userID, onceChild.ID, 100); err != nil {
+		t.Fatal(err)
+	}
+	tasks, stats, err := listWorkTasks(appDB, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 {
+		t.Fatalf("unexpected tasks: %+v", tasks)
+	}
+	parent := tasks[0]
+	if !parent.EffectiveCompleted || !parent.WaitingNextCycle || parent.EffectiveProgress != 100 {
+		t.Fatalf("循环子任务 + 一次性子任务都完成后主任务应结束并等待下一次循环: %+v", parent)
+	}
+	if parent.NextCycleAt == nil || !parent.NextCycleAt.After(time.Now()) {
+		t.Fatalf("主任务应带上下一次循环时间: %+v", parent)
+	}
+	child, err := getWorkTaskDTO(appDB, userID, repeatChild.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !child.WaitingNextCycle || !child.EffectiveCompleted || child.EffectiveProgress != 100 {
+		t.Fatalf("重复子任务应显示为本轮完成、等待下一轮: %+v", child)
+	}
+	if stats.Completed != 3 {
+		t.Fatalf("主任务和两个子任务都应算完成，stats=%+v", stats)
+	}
+}

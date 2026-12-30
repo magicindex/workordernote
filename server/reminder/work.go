@@ -130,20 +130,24 @@ type WorkStatsDTO struct {
 // WorkTaskDTO 是工作提醒的一条主任务/子任务。EffectiveProgress 是有子任务时
 // 按子任务平均得出的进度；EffectiveCompleted 同理。
 type WorkTaskDTO struct {
-	ID                  uint          `json:"id"`
-	ParentID            uint          `json:"parent_id"`
-	Title               string        `json:"title"`
-	Notes               string        `json:"notes"`
-	DueAt               *time.Time    `json:"due_at"`
-	RepeatRule          string        `json:"repeat_rule"`
-	RepeatNotifyMinutes int           `json:"repeat_notify_minutes"`
-	Progress            int           `json:"progress"`
-	EffectiveProgress   int           `json:"effective_progress"`
-	CompletedAt         *time.Time    `json:"completed_at"`
-	EffectiveCompleted  bool          `json:"effective_completed"`
-	Position            int           `json:"position"`
-	Version             uint          `json:"version"`
-	Children            []WorkTaskDTO `json:"children"`
+	ID                  uint       `json:"id"`
+	ParentID            uint       `json:"parent_id"`
+	Title               string     `json:"title"`
+	Notes               string     `json:"notes"`
+	DueAt               *time.Time `json:"due_at"`
+	RepeatRule          string     `json:"repeat_rule"`
+	RepeatNotifyMinutes int        `json:"repeat_notify_minutes"`
+	Progress            int        `json:"progress"`
+	EffectiveProgress   int        `json:"effective_progress"`
+	CompletedAt         *time.Time `json:"completed_at"`
+	EffectiveCompleted  bool       `json:"effective_completed"`
+	// WaitingNextCycle：这一轮已经结束，正等下一次循环到达（仅循环任务/全部结束的卡片）。
+	// NextCycleAt 是它恢复活动的提醒时间；到达后 waiting 变 false、颜色恢复。
+	WaitingNextCycle bool          `json:"waiting_next_cycle"`
+	NextCycleAt      *time.Time    `json:"next_cycle_at"`
+	Position         int           `json:"position"`
+	Version          uint          `json:"version"`
+	Children         []WorkTaskDTO `json:"children"`
 }
 
 type workTaskInput struct {
@@ -581,29 +585,85 @@ func deleteWorkTask(db *gorm.DB, userID, id uint) error {
 	return nil
 }
 
-func workTaskDTOFromRow(r Reminder, children []Reminder) WorkTaskDTO {
+// loadWorkWaiting 判断哪些循环任务「这一轮已完成、正等下一次循环」。
+//
+// 循环任务完成时，既有完成链路会写一条 completions 历史并把 due_at 滚到下一次；
+// 此时 tasks 行本身是「未完成」的（CompletedAt 为空），直接看它只会觉得又变成 0%。
+// 这里用「最近一次完成的 ScheduledFor 早于当前 due_at，且 due_at 还在未来」来识别它
+// 正在等待下一轮：本轮算完成、卡片变灰；到 due_at 后 waiting 自然变 false、颜色恢复。
+func loadWorkWaiting(db *gorm.DB, rows []Reminder, now time.Time) (map[uint]bool, error) {
+	waiting := map[uint]bool{}
+	if len(rows) == 0 {
+		return waiting, nil
+	}
+	ids := make([]uint, 0, len(rows))
+	for _, row := range rows {
+		if row.RepeatRule != "" && row.RepeatRule != "none" && row.DueAt != nil {
+			ids = append(ids, row.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return waiting, nil
+	}
+	var completions []Completion
+	if err := db.Where("reminder_id IN ?", ids).Order("completed_at DESC, id DESC").Find(&completions).Error; err != nil {
+		return nil, err
+	}
+	latest := make(map[uint]Completion, len(completions))
+	for _, completion := range completions {
+		if _, ok := latest[completion.ReminderID]; ok {
+			continue
+		}
+		latest[completion.ReminderID] = completion
+	}
+	for _, row := range rows {
+		if row.RepeatRule == "" || row.RepeatRule == "none" || row.DueAt == nil {
+			continue
+		}
+		completion, ok := latest[row.ID]
+		if !ok || completion.ScheduledFor == nil {
+			continue
+		}
+		if completion.ScheduledFor.Before(*row.DueAt) && row.DueAt.After(now) {
+			waiting[row.ID] = true
+		}
+	}
+	return waiting, nil
+}
+
+func workTaskDTOFromRow(r Reminder, children []Reminder, waiting map[uint]bool) WorkTaskDTO {
+	isWaiting := waiting[r.ID]
 	dto := WorkTaskDTO{
 		ID: r.ID, ParentID: r.ParentID, Title: r.Title, Notes: r.Notes,
 		DueAt: r.DueAt, RepeatRule: r.RepeatRule, RepeatNotifyMinutes: r.RepeatNotifyMinutes,
 		Progress: r.Progress, EffectiveProgress: workTaskProgressValue(r),
-		CompletedAt: r.CompletedAt, EffectiveCompleted: r.CompletedAt != nil,
-		Position: r.Position, Version: r.Version, Children: make([]WorkTaskDTO, 0, len(children)),
+		CompletedAt: r.CompletedAt, EffectiveCompleted: r.CompletedAt != nil || isWaiting,
+		WaitingNextCycle: isWaiting, Position: r.Position, Version: r.Version,
+		Children: make([]WorkTaskDTO, 0, len(children)),
+	}
+	if isWaiting {
+		dto.EffectiveProgress = maxWorkProgress
+		dto.NextCycleAt = r.DueAt
 	}
 	if len(children) > 0 {
 		total := 0
 		allDone := true
+		var nextCycle *time.Time
 		for _, child := range children {
-			p := workTaskProgressValue(child)
-			total += p
-			if p < maxWorkProgress {
+			childDTO := workTaskDTOFromRow(child, nil, waiting)
+			dto.Children = append(dto.Children, childDTO)
+			total += childDTO.EffectiveProgress
+			if !childDTO.EffectiveCompleted {
 				allDone = false
+			}
+			if childDTO.NextCycleAt != nil && (nextCycle == nil || childDTO.NextCycleAt.Before(*nextCycle)) {
+				nextCycle = childDTO.NextCycleAt
 			}
 		}
 		dto.EffectiveProgress = total / len(children)
 		dto.EffectiveCompleted = allDone
-		for _, child := range children {
-			dto.Children = append(dto.Children, workTaskDTOFromRow(child, nil))
-		}
+		dto.NextCycleAt = nextCycle
+		dto.WaitingNextCycle = allDone && nextCycle != nil
 	}
 	return dto
 }
@@ -612,6 +672,10 @@ func listWorkTasks(db *gorm.DB, userID uint) ([]WorkTaskDTO, WorkStatsDTO, error
 	var rows []Reminder
 	if err := db.Where("user_id = ? AND kind = ? AND deleted_at IS NULL", userID, KindWork).
 		Order("position ASC, id ASC").Find(&rows).Error; err != nil {
+		return nil, WorkStatsDTO{}, err
+	}
+	waiting, err := loadWorkWaiting(db, rows, time.Now())
+	if err != nil {
 		return nil, WorkStatsDTO{}, err
 	}
 	childrenByParent := make(map[uint][]Reminder)
@@ -628,7 +692,7 @@ func listWorkTasks(db *gorm.DB, userID uint) ([]WorkTaskDTO, WorkStatsDTO, error
 	tasks := make([]WorkTaskDTO, 0, len(mainRows))
 	for _, mainRow := range mainRows {
 		children := childrenByParent[mainRow.ID]
-		dto := workTaskDTOFromRow(mainRow, children)
+		dto := workTaskDTOFromRow(mainRow, children, waiting)
 		tasks = append(tasks, dto)
 		stats.Subtasks += len(dto.Children)
 		countWorkStats(&stats, dto, now)
@@ -670,7 +734,14 @@ func getWorkTaskDTO(db *gorm.DB, userID, id uint) (WorkTaskDTO, error) {
 			return WorkTaskDTO{}, err
 		}
 	}
-	return workTaskDTOFromRow(row, children), nil
+	rows := make([]Reminder, 0, len(children)+1)
+	rows = append(rows, row)
+	rows = append(rows, children...)
+	waiting, err := loadWorkWaiting(db, rows, time.Now())
+	if err != nil {
+		return WorkTaskDTO{}, err
+	}
+	return workTaskDTOFromRow(row, children, waiting), nil
 }
 
 // reorderWorkTasks 按前端提交的 id 顺序重写同级任务的 position。只允许同一用户、

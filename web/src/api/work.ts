@@ -15,6 +15,10 @@ export interface WorkTask {
   effective_progress: number
   completed_at: string | null
   effective_completed: boolean
+  /** 这一轮已结束、正等下一次循环（仅循环任务/全部结束的卡片） */
+  waiting_next_cycle: boolean
+  /** 下一次循环的提醒时间；到点后卡片恢复活动 */
+  next_cycle_at: string | null
   position: number
   version: number
   children: WorkTask[]

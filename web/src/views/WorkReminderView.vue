@@ -63,12 +63,15 @@
 
       <section v-else class="mt-4 space-y-4" data-work-list>
         <article
-          v-for="task in tasks"
+          v-for="task in sortedTasks"
           :key="task.id"
           class="surface overflow-hidden rounded-2xl"
-          :class="{ 'overflow-visible': draggingParentId === task.id }"
+          :class="{ 'overflow-visible': draggingParentId === task.id, 'work-main-ended': task.effective_completed }"
           data-work-task="main"
           :data-work-id="task.id"
+          :data-work-ended="task.effective_completed ? 'true' : 'false'"
+          :data-work-waiting="task.waiting_next_cycle ? 'true' : 'false'"
+          :data-work-next-cycle="task.next_cycle_at || ''"
         >
           <div class="flex flex-wrap items-start gap-3 p-3 sm:p-4">
             <button
@@ -92,7 +95,10 @@
                 <path d="m9 6 6 6-6 6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </button>
-            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-300">
+            <span
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+              :class="task.effective_completed ? 'bg-muted text-muted-foreground' : 'bg-amber-500/10 text-amber-600 dark:text-amber-300'"
+            >
               <ListIcon :name="authStore.workReminderIcon" :size="18" />
             </span>
             <div class="min-w-0 flex-1">
@@ -103,14 +109,28 @@
                   class="ml-1.5 inline-flex rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-bold tracking-normal text-muted-foreground"
                   data-work-subcount
                 >{{ task.children.length }} 个子任务</span>
+                <span
+                  v-if="task.effective_completed"
+                  class="ml-1.5 inline-flex rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-bold tracking-normal text-muted-foreground"
+                  data-work-ended-label
+                >{{ task.waiting_next_cycle && task.next_cycle_at ? ('等待下次循环 · ' + formatDue(task.next_cycle_at)) : '已结束' }}</span>
               </p>
               <div class="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <h2 class="break-words text-sm font-extrabold leading-5 text-foreground" data-work-title>{{ task.title }}</h2>
-                <p v-if="task.notes" class="min-w-0 flex-1 whitespace-pre-line break-words text-[11px] leading-4 text-muted-foreground" data-work-notes>{{ task.notes }}</p>
+                <h2
+                  class="break-words text-sm font-extrabold leading-5"
+                  :class="task.effective_completed ? 'text-muted-foreground' : 'text-foreground'"
+                  data-work-title
+                >{{ task.title }}</h2>
+                <p
+                  v-if="task.notes"
+                  class="min-w-0 flex-1 whitespace-pre-line break-words text-[11px] leading-4"
+                  :class="task.effective_completed ? 'text-muted-foreground/70' : 'text-muted-foreground'"
+                  data-work-notes
+                >{{ task.notes }}</p>
               </div>
             </div>
             <div class="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
-              <span v-if="task.children.length" class="work-pct" data-work-main-progress>{{ task.effective_progress }}%</span>
+              <span v-if="task.children.length" class="work-pct" :class="{ 'work-pct-ended': task.effective_completed }" data-work-main-progress>{{ task.effective_progress }}%</span>
               <button type="button" class="work-action" data-work-add-subtask @click="openCreateSub(task)">＋ 新增子任务</button>
               <button type="button" class="work-action" data-work-edit @click="openEdit(task)">编辑</button>
               <button type="button" class="work-action hover:!text-rose-500" data-work-delete @click="askDelete(task)">删除</button>
@@ -138,17 +158,19 @@
             <button
               type="button"
               class="work-chip"
-              :class="{ 'work-chip-done': task.effective_completed }"
+              :class="task.waiting_next_cycle ? 'work-chip-ended' : (task.effective_completed ? 'work-chip-done' : '')"
+              :disabled="task.waiting_next_cycle"
+              :title="task.waiting_next_cycle ? '本轮已完成，等待下次循环' : ''"
               data-work-toggle
               @click="toggleDone(task)"
             >
-              {{ task.effective_completed ? '已完成' : (task.repeat_rule !== 'none' ? '完成本次' : '标记完成') }}
+              {{ task.waiting_next_cycle ? '等待下次循环' : (task.effective_completed ? '已完成' : (task.repeat_rule !== 'none' ? '完成本次' : '标记完成')) }}
             </button>
             <div class="ml-auto flex min-w-[9rem] flex-1 items-center gap-2 sm:max-w-[16rem]">
               <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                <div class="h-full rounded-full bg-amber-500 transition-all" :style="{ width: task.effective_progress + '%' }"></div>
+                <div class="h-full rounded-full bg-amber-500 transition-all" :class="{ 'work-bar-ended': task.effective_completed }" :style="{ width: task.effective_progress + '%' }"></div>
               </div>
-              <button type="button" class="work-pct" data-work-progress @click="openEdit(task)">{{ task.effective_progress }}%</button>
+              <button type="button" class="work-pct" :class="{ 'work-pct-ended': task.effective_completed }" data-work-progress @click="openEdit(task)">{{ task.effective_progress }}%</button>
             </div>
           </div>
           <p v-else v-show="isExpanded(task.id)" class="mx-3 mb-3 text-[11px] leading-4 text-muted-foreground sm:mx-4 sm:mb-4" data-work-main-hint>
@@ -156,14 +178,22 @@
           </p>
 
           <!-- 子任务：像图样一样缩进挂在主任务下，每一行自己设提醒时间、进度、重复周期 -->
-          <div v-if="task.children.length" v-show="isExpanded(task.id)" class="mx-3 mb-3 space-y-2 border-l-2 border-amber-400/40 pl-3 sm:mx-4 sm:mb-4 sm:pl-4" data-work-children>
+          <div
+            v-if="task.children.length"
+            v-show="isExpanded(task.id)"
+            class="mx-3 mb-3 space-y-2 border-l-2 border-amber-400/40 pl-3 sm:mx-4 sm:mb-4 sm:pl-4"
+            :class="{ 'work-children-ended': task.effective_completed }"
+            data-work-children
+          >
             <div
               v-for="child in task.children"
               :key="child.id"
               class="rounded-xl border border-border/60 bg-surface/60 p-2.5 sm:p-3"
-              :class="{ 'work-subtask-dragging': draggingChildId === child.id }"
+              :class="{ 'work-subtask-dragging': draggingChildId === child.id, 'work-subtask-ended': child.effective_completed }"
               data-work-task="subtask"
               :data-work-id="child.id"
+              :data-work-ended="child.effective_completed ? 'true' : 'false'"
+              :data-work-waiting="child.waiting_next_cycle ? 'true' : 'false'"
             >
               <div class="flex flex-wrap items-start gap-2">
                 <button
@@ -185,9 +215,11 @@
                 <button
                   type="button"
                   class="work-check"
-                  :class="{ 'work-check-done': child.effective_completed }"
+                  :class="{ 'work-check-done': child.effective_completed, 'work-check-waiting': child.waiting_next_cycle }"
+                  :disabled="child.waiting_next_cycle"
                   :aria-pressed="child.effective_completed ? 'true' : 'false'"
-                  :aria-label="child.effective_completed ? '取消完成' : '标记完成'"
+                  :aria-label="child.waiting_next_cycle ? '本轮已完成，等待下次循环' : (child.effective_completed ? '取消完成' : '标记完成')"
+                  :title="child.waiting_next_cycle ? '本轮已完成，等待下次循环' : (child.effective_completed ? '取消完成' : '标记完成')"
                   data-work-toggle
                   @click="toggleDone(child)"
                 >
@@ -203,23 +235,23 @@
                       :class="{ 'text-muted-foreground line-through': child.effective_completed }"
                       data-work-title
                     >{{ child.title }}</p>
-                    <p v-if="child.notes" class="min-w-0 flex-1 whitespace-pre-line break-words text-[11px] leading-4 text-muted-foreground" data-work-notes>{{ child.notes }}</p>
+                    <p v-if="child.notes" class="min-w-0 flex-1 whitespace-pre-line break-words text-[11px] leading-4" :class="child.effective_completed ? 'text-muted-foreground/70' : 'text-muted-foreground'" data-work-notes>{{ child.notes }}</p>
                   </div>
                 </div>
                 <div class="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
-                  <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(child) }" data-work-due @click="openEdit(child)">
+                  <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(child), 'work-chip-ended': child.effective_completed }" data-work-due @click="openEdit(child)">
                     {{ formatDue(child.due_at) }}
                   </button>
                   <span v-if="child.repeat_rule !== 'none'" class="work-chip" data-work-repeat>{{ repeatLabel(child.repeat_rule) }}</span>
                   <span v-if="child.repeat_notify_minutes > 0" class="work-chip" data-work-repeat-notify>{{ notifyIntervalLabel(child.repeat_notify_minutes) }}</span>
-                  <button type="button" class="work-pct" data-work-progress @click="openEdit(child)">{{ child.effective_progress }}%</button>
+                  <button type="button" class="work-pct" :class="{ 'work-pct-ended': child.effective_completed }" data-work-progress @click="openEdit(child)">{{ child.effective_progress }}%</button>
                   <button type="button" class="work-action" data-work-edit @click="openEdit(child)">设置</button>
                   <button type="button" class="work-action hover:!text-rose-500" data-work-delete @click="askDelete(child)">删除</button>
                 </div>
               </div>
               <div class="mt-2 flex items-center gap-2">
                 <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                  <div class="h-full rounded-full bg-amber-500 transition-all" :style="{ width: child.effective_progress + '%' }"></div>
+                  <div class="h-full rounded-full bg-amber-500 transition-all" :class="{ 'work-bar-ended': child.effective_completed }" :style="{ width: child.effective_progress + '%' }"></div>
                 </div>
               </div>
             </div>
@@ -308,7 +340,9 @@
                   min="0"
                   max="100"
                   step="5"
-                  class="h-1.5 flex-1 cursor-pointer accent-amber-500"
+                  class="h-1.5 flex-1 accent-amber-500"
+                  :class="formWaiting ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'"
+                  :disabled="formWaiting"
                   data-work-progress-range
                 />
                 <span class="w-11 shrink-0 text-right text-xs font-extrabold text-foreground" data-work-progress-value>{{ form.progress }}%</span>
@@ -319,15 +353,19 @@
                   :key="p"
                   type="button"
                   class="work-quick-pct"
-                  :class="{ 'work-quick-pct-active': form.progress === p }"
+                  :class="{ 'work-quick-pct-active': form.progress === p, 'work-quick-pct-disabled': formWaiting }"
+                  :disabled="formWaiting"
                   :data-work-progress-quick="p"
                   @click="form.progress = p"
                 >{{ p }}%</button>
               </div>
+              <p v-if="formWaiting" class="mt-1 text-[10px] leading-4 text-muted-foreground" data-work-waiting-hint>
+                本轮已完成，等待下次循环{{ formNextCycleAt ? '（' + formatDue(formNextCycleAt) + '）' : '' }}；下次循环开始后可调整进度。
+              </p>
             </div>
           </div>
           <p class="text-[11px] leading-5 text-muted-foreground">
-            没有提醒时间也可以保存；设置重复周期前先选择提醒时间。进度到 100% 即视为完成；重复任务完成后会滚动到下一次。
+            没有提醒时间也可以保存；设置重复周期前先选择提醒时间。进度到 100% 即视为完成；本轮全部完成后卡片变灰，到达下一次循环时间后恢复。
           </p>
         </template>
 
@@ -394,6 +432,8 @@ const draggingParentId = ref(0)
 const reordering = ref(false)
 // 主任务卡片默认折叠（只显示标题/进度/操作）；展开过的主任务在当前页面内保持展开。
 const expandedTaskIds = ref<Set<number>>(new Set())
+const formWaiting = ref(false)
+const formNextCycleAt = ref('')
 const formOpen = ref(false)
 const saving = ref(false)
 const formError = ref('')
@@ -474,6 +514,77 @@ function findTask(id: number): WorkTask | null {
   return null
 }
 
+function timeValue(value: string | null | undefined): number | null {
+  if (!value) return null
+  const value_ms = new Date(value).getTime()
+  return Number.isNaN(value_ms) ? null : value_ms
+}
+
+/** 活动卡片：最近一个未完成子任务的提醒时间（无子任务就看自己）。 */
+function nearestActiveDue(task: WorkTask): number | null {
+  let best: number | null = null
+  const consider = (value: string | null | undefined) => {
+    const value_ms = timeValue(value)
+    if (value_ms !== null && (best === null || value_ms < best)) best = value_ms
+  }
+  if (task.children.length) {
+    for (const child of task.children) {
+      if (child.effective_completed) continue
+      consider(child.due_at)
+    }
+  } else if (!task.effective_completed) {
+    consider(task.due_at)
+  }
+  return best
+}
+
+/** 已结束且没有下一次循环的卡片：用最后（最晚）的到期时间做兜底排序。 */
+function latestDueOfTask(task: WorkTask): number | null {
+  let latest: number | null = null
+  const consider = (value: string | null | undefined) => {
+    const value_ms = timeValue(value)
+    if (value_ms !== null && (latest === null || value_ms > latest)) latest = value_ms
+  }
+  if (task.children.length) {
+    for (const child of task.children) consider(child.due_at)
+  } else {
+    consider(task.due_at)
+  }
+  return latest
+}
+
+/**
+ * 卡片排序：未结束的在前，按提醒时间从近到远；全部结束的排到底部，等待下一次循环的按
+ * 下一次循环时间从近到远，永久结束的排在最后（按最后到期时间从近到远）。
+ */
+const sortedTasks = computed(() => {
+  return tasks.value.slice().sort((a, b) => {
+    const aEnded = a.effective_completed
+    const bEnded = b.effective_completed
+    if (aEnded !== bEnded) return aEnded ? 1 : -1
+    if (aEnded) {
+      const aNext = timeValue(a.next_cycle_at)
+      const bNext = timeValue(b.next_cycle_at)
+      const av = aNext === null ? Number.POSITIVE_INFINITY : aNext
+      const bv = bNext === null ? Number.POSITIVE_INFINITY : bNext
+      if (av !== bv) return av - bv
+      const aDue = latestDueOfTask(a)
+      const bDue = latestDueOfTask(b)
+      const adv = aDue === null ? Number.NEGATIVE_INFINITY : aDue
+      const bdv = bDue === null ? Number.NEGATIVE_INFINITY : bDue
+      if (adv !== bdv) return bdv - adv
+    } else {
+      const aDue = nearestActiveDue(a)
+      const bDue = nearestActiveDue(b)
+      const av = aDue === null ? Number.POSITIVE_INFINITY : aDue
+      const bv = bDue === null ? Number.POSITIVE_INFINITY : bDue
+      if (av !== bv) return av - bv
+    }
+    if (a.position !== b.position) return a.position - b.position
+    return a.id - b.id
+  })
+})
+
 function isExpanded(id: number) {
   return expandedTaskIds.value.has(id)
 }
@@ -520,6 +631,8 @@ function resetForm() {
   form.originalProgress = 0
   form.version = 0
   formHasChildren.value = false
+  formWaiting.value = false
+  formNextCycleAt.value = ''
 }
 
 function openCreateMain() {
@@ -549,6 +662,8 @@ function openEdit(task: WorkTask) {
   form.originalProgress = task.effective_progress
   form.version = task.version
   formHasChildren.value = task.parent_id === 0 && task.children.length > 0
+  formWaiting.value = task.waiting_next_cycle
+  formNextCycleAt.value = task.next_cycle_at || ''
   formOpen.value = true
 }
 
@@ -713,7 +828,7 @@ async function saveForm() {
     }
     if (form.id) {
       await updateWorkTask(form.id, payload)
-      if (!formHasChildren.value && form.progress !== form.originalProgress) {
+      if (!formHasChildren.value && !formWaiting.value && form.progress !== form.originalProgress) {
         await setWorkTaskProgress(form.id, form.progress)
       }
     } else {
@@ -786,8 +901,50 @@ watch(() => form.dueLocal, (value) => {
   }
 })
 
-onMounted(() => { void loadTasks() })
-onBeforeUnmount(() => { cleanupSubtaskDrag() })
+let cycleCheckTimer: number | undefined
+let cycleCheckBusy = false
+let dataRefreshTimer: number | undefined
+
+// 另一端/到点通知触发的数据变化：工作提醒也重新拉一次（200ms 合并突发事件）。
+function onReminderDataChanged() {
+  if (dataRefreshTimer) window.clearTimeout(dataRefreshTimer)
+  dataRefreshTimer = window.setTimeout(() => {
+    dataRefreshTimer = undefined
+    void loadTasks(true)
+  }, 200)
+}
+
+/**
+ * 页面一直开着时也要在「下一次循环时间」到点后恢复卡片颜色：
+ * 每 30 秒看一次有没有 next_cycle_at 已经到点，有就重新拉一次；平时不发请求。
+ */
+async function checkCycleRestore() {
+  if (cycleCheckBusy) return
+  const now = Date.now()
+  const due = tasks.value.some((task) => {
+    const at = timeValue(task.next_cycle_at)
+    return at !== null && at <= now
+  })
+  if (!due) return
+  cycleCheckBusy = true
+  try {
+    await loadTasks(true)
+  } finally {
+    cycleCheckBusy = false
+  }
+}
+
+onMounted(() => {
+  void loadTasks()
+  cycleCheckTimer = window.setInterval(() => { void checkCycleRestore() }, 30000)
+  window.addEventListener('reminder-data-changed', onReminderDataChanged)
+})
+onBeforeUnmount(() => {
+  cleanupSubtaskDrag()
+  if (cycleCheckTimer) window.clearInterval(cycleCheckTimer)
+  if (dataRefreshTimer) window.clearTimeout(dataRefreshTimer)
+  window.removeEventListener('reminder-data-changed', onReminderDataChanged)
+})
 </script>
 
 <style scoped>
@@ -822,10 +979,36 @@ onBeforeUnmount(() => { cleanupSubtaskDrag() })
 .work-collapse-toggle {
   @apply mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground;
 }
+.work-main-ended {
+  background-color: rgb(var(--color-muted) / 0.5) !important;
+  border-color: rgb(var(--color-border) / 0.7) !important;
+}
+.work-children-ended {
+  border-left-color: rgb(var(--color-muted-foreground) / 0.25) !important;
+}
+.work-subtask-ended {
+  background-color: rgb(var(--color-muted) / 0.3) !important;
+  border-color: rgb(var(--color-border) / 0.55) !important;
+}
+.work-pct-ended {
+  background-color: rgb(var(--color-muted) / 0.75) !important;
+  color: rgb(var(--color-muted-foreground)) !important;
+}
+.work-bar-ended {
+  background-color: rgb(var(--color-muted-foreground) / 0.35) !important;
+}
+.work-chip-ended {
+  border-color: rgb(var(--color-border) / 0.5) !important;
+  background-color: rgb(var(--color-muted) / 0.5) !important;
+  color: rgb(var(--color-muted-foreground)) !important;
+}
 .work-subtask-dragging {
   @apply relative z-10 cursor-grabbing shadow-lg ring-2 ring-amber-400/40;
   will-change: transform;
   user-select: none;
+}
+.work-check-waiting {
+  @apply cursor-default opacity-60;
 }
 .work-check {
   @apply mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-transparent transition;
@@ -844,6 +1027,9 @@ onBeforeUnmount(() => { cleanupSubtaskDrag() })
 }
 .work-quick-pct-active {
   @apply border-amber-400/60 bg-amber-500/10 text-amber-700 dark:text-amber-300;
+}
+.work-quick-pct-disabled {
+  @apply cursor-not-allowed opacity-50;
 }
 :deep(.repeat-notify .preset),
 :deep(.repeat-notify .custom-number),

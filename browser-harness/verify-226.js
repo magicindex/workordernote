@@ -184,7 +184,7 @@ const clickEl = (page, selector) => page.evaluate((selector) => {
       !(normal.body?.data || []).some((r) => r.title === MAIN_TITLE || r.title === SUB_TITLE),
       JSON.stringify((normal.body?.data || []).map((r) => r.title)).slice(0, 300));
 
-    // 重复子任务完成一次：滚动到下一次，进度归零。
+    // 重复子任务完成一次：本轮结束、等待下一次循环（进度显示 100%，下一次 due 已排好）。
     await page.evaluate((title) => {
       const card = [...document.querySelectorAll('[data-work-task="subtask"]')]
         .find((el) => (el.querySelector('[data-work-title]')?.textContent || '').trim() === title);
@@ -193,13 +193,18 @@ const clickEl = (page, selector) => page.evaluate((selector) => {
     const rolled = await waitFor(page, (title) => {
       const card = [...document.querySelectorAll('[data-work-task="subtask"]')]
         .find((el) => (el.querySelector('[data-work-title]')?.textContent || '').trim() === title);
-      return !!card && card.querySelector('[data-work-progress]')?.textContent?.trim() === '0%';
+      return !!card && card.getAttribute('data-work-waiting') === 'true';
     }, 12000, SUB_TITLE);
     const treeRolled = await api(page, '/api/reminder/work/tasks');
     const subRolled = (treeRolled.body?.data?.tasks || [])
       .flatMap((t) => t.children || []).find((t) => t.title === SUB_TITLE);
-    check('重复子任务完成后滚动到下一次且进度归零',
-      rolled && !!subRolled && subRolled.progress === 0 && subRolled.due_at !== subDto.due_at,
+    check('重复子任务完成后进入等待下一次循环（本轮显示完成、下一次时间已排好）',
+      rolled && !!subRolled
+        && subRolled.waiting_next_cycle === true
+        && subRolled.effective_completed === true
+        && subRolled.effective_progress === 100
+        && subRolled.progress === 0
+        && subRolled.due_at !== subDto.due_at,
       JSON.stringify(subRolled).slice(0, 400));
 
     // 把子任务改成不重复，再勾完成：进度 100%，主任务由子任务平均得出 100%。
