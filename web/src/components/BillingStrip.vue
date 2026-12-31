@@ -63,20 +63,13 @@ import { computed, ref, watch } from 'vue'
 import { getBillingCards, getCards, type Billing, type BillingCard, type CreditCard } from '../api/reminder'
 import { formatCents } from '../utils/card'
 import {
-  DEFAULT_FROM, DEFAULT_TO, URGENT_FROM, URGENT_TO, faceAlpha, faceStyle, urgencyOf, type FaceOptions,
+  DEFAULT_FROM, DEFAULT_TO, URGENT_FROM, URGENT_TO, faceStyle, urgencyOf,
 } from '../utils/card-urgency'
-import { useThemeStore } from '../stores/theme'
 
 const props = defineProps<{
   /** 变了就重新拉一次（卡片增删改之后由父组件 +1） */
   refreshKey?: number
 }>()
-
-const theme = useThemeStore()
-/** 缩略卡面也跟随「卡片透明度」（与大卡面同一口径，见 card-urgency.faceStyle）。 */
-function faceOpts(): FaceOptions {
-  return { alpha: faceAlpha(theme.cardBgOpacity), dark: theme.isDark || theme.pageBgIsDark }
-}
 
 const billing = ref<Billing | null>(null)
 const cards = ref<CreditCard[]>([])
@@ -104,11 +97,11 @@ async function load() {
 function urgencyOfItem(item: BillingCard) {
   const card = cards.value.find((c) => c.id === item.card_id)
   if (!card) {
-    // 找不回这张卡（刚删/同步中）：按逾期标记给一套同口径的兜底配色，透明度照样跟随
+    // 找不回这张卡（刚删/同步中）：按逾期标记给一套同口径的兜底配色；卡面始终实心
     const [from, to] = item.overdue ? [URGENT_FROM, URGENT_TO] : [DEFAULT_FROM, DEFAULT_TO]
-    return faceStyle(from, to, faceOpts())
+    return faceStyle(from, to)
   }
-  const u = urgencyOf(card, faceOpts())
+  const u = urgencyOf(card)
   return { gradient: u.gradient, ink: u.ink }
 }
 function gradientOf(item: BillingCard) { return urgencyOfItem(item).gradient }

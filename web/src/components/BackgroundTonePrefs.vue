@@ -147,7 +147,7 @@
       <span class="text-[11px] font-semibold text-muted-foreground">亮</span>
     </div>
     <div class="mt-3 flex items-center gap-2" data-card-bg-opacity>
-      <span class="text-[11px] font-semibold text-muted-foreground">卡片透明度</span>
+      <span class="text-[11px] font-semibold text-muted-foreground">背景卡片透明度</span>
       <input
         type="range"
         min="20"
@@ -156,14 +156,14 @@
         class="h-1.5 flex-1 cursor-pointer accent-brand-500"
         :value="cardOpacity"
         :disabled="saving"
-        aria-label="卡片背景透明度"
+        aria-label="背景卡片透明度"
         data-card-bg-opacity-slider
         @input="previewCardOpacity(($event.target as HTMLInputElement).value)"
         @change="saveCardOpacity()"
       />
       <span class="w-9 text-right text-[11px] font-semibold text-muted-foreground" data-card-bg-opacity-value>{{ cardOpacity }}%</span>
     </div>
-    <p class="mt-1 text-[11px] text-muted-foreground">拖动卡片透明度时实时预览；100% 不透明，最低 20%，松手自动保存到当前用户。侧边栏、顶栏、手机底栏与卡片共用同一透明度。</p>
+    <p class="mt-1 text-[11px] text-muted-foreground">拖动背景卡片透明度时实时预览；100% 不透明，最低 20%，松手自动保存到当前用户。只调整背景卡片（侧边栏、顶栏、手机底栏共用），银行卡片卡面始终保持不透明。</p>
     <p class="mt-1.5 text-[11px] text-muted-foreground">拖动/选色时实时预览；松手自动保存到当前用户。</p>
     <p v-if="errorMsg" class="mt-1 text-[11px] font-medium text-destructive" data-page-bg-tone-error>{{ errorMsg }}</p>
   </div>

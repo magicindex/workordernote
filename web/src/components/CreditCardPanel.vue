@@ -54,9 +54,9 @@
              看起来就是一张银行卡，而不是一条信息框（用户要求「增加卡片高度」）。 -->
         <div
           class="relative flex aspect-[1.586/1] flex-col overflow-hidden rounded-2xl px-3 py-2.5 shadow-lg sm:px-3.5"
-          :style="{ background: urgencyOf(card, faceOpts()).gradient, color: urgencyOf(card, faceOpts()).ink }"
+          :style="{ background: urgencyOf(card).gradient, color: urgencyOf(card).ink }"
           :data-card-face="card.id"
-          :data-card-urgency="urgencyOf(card, faceOpts()).level"
+          :data-card-urgency="urgencyOf(card).level"
         >
           <span class="pointer-events-none absolute -right-6 -top-8 h-24 w-24 rounded-full bg-white/10"></span>
           <span class="pointer-events-none absolute -bottom-10 -left-4 h-24 w-24 rounded-full bg-black/10"></span>
@@ -107,9 +107,9 @@
           </p>
           <!-- 账期进度：账单日 → 还款日前三天；进了最后 3 天整条变红 -->
           <div class="relative mt-2.5 h-1.5 overflow-hidden rounded-full bg-black/15">
-            <span class="block h-full rounded-full" :style="{ width: urgencyOf(card, faceOpts()).barWidth, background: urgencyOf(card, faceOpts()).barColor }"></span>
+            <span class="block h-full rounded-full" :style="{ width: urgencyOf(card).barWidth, background: urgencyOf(card).barColor }"></span>
           </div>
-          <p class="relative mt-1 text-[11px] font-extrabold" data-card-status>{{ urgencyOf(card, faceOpts()).status }}</p>
+          <p class="relative mt-1 text-[11px] font-extrabold" data-card-status>{{ urgencyOf(card).status }}</p>
         </div>
 
         <!-- 本期应还 + 还款闭环 -->
@@ -278,18 +278,8 @@ import {
   type CreditCard, type ReminderList,
 } from '../api/reminder'
 import { bankFaceLabelOf, bankLogoOf } from '../utils/banks'
-import { daysFromToday, faceAlpha, urgencyOf, type FaceOptions } from '../utils/card-urgency'
-import { useThemeStore } from '../stores/theme'
+import { daysFromToday, urgencyOf } from '../utils/card-urgency'
 import { cardTail, daysUntil, formatCardDate, formatCardDateFull, formatCents, graceDays, nextDayOccurrence, parseYuanToCents } from '../utils/card'
-
-const theme = useThemeStore()
-/**
- * 卡面跟随「卡片透明度」偏好（用户 2026-11-16：「卡片透明度没有跟随变化」）：
- * 彩色卡面也按同一个百分比半透明，低透明度时字色按透出来的底色自动转深/转白。
- */
-function faceOpts(): FaceOptions {
-  return { alpha: faceAlpha(theme.cardBgOpacity), dark: theme.isDark || theme.pageBgIsDark }
-}
 
 const props = defineProps<{ list: ReminderList }>()
 const emit = defineEmits<{

@@ -1,15 +1,14 @@
 /**
- * 信用卡页的卡片也跟随「卡片透明度」偏好（用户 2026-11-16：「卡片透明度没有跟随变化」）。
+ * 卡片透明度只调「背景卡片」，银行卡片卡面保持实心。
  *
- * 原来只有 `.surface` 的白色卡片/侧栏/顶栏跟着滑块变透明，信用卡页里
- * ①「今天 / 账单已出」那条时间卡片写死了 `bg-surface`（不透明白），
- * ②彩色卡面（大卡面 + 头部缩略小卡面）是不透明渐变，
- * 拖动滑块时它们一动不动，看着像贴上去的。
+ * 用户 2026-12-31：「调整卡片透明度导致银行卡片也跟着透明，颜色变淡了；
+ * 改成只改背景卡片透明度，银行卡片透明度不调整」。
  *
- * 现在：三处都按 `--card-bg-opacity` 变透明；卡面文字保持不透明，并按
- * 「叠在背后底色上的实际颜色」自动转深色（亮底）或白色（暗底）。
- *
- * 需要改用户偏好的两处（卡片透明度、主题）都在 finally 里还原。
+ * 检查：
+ *   · 外层白色/深色背景卡片与「今天 / 账单已出」时间卡片仍跟随滑块；
+ *   · 大卡面、头部缩略卡面在所有档位下都是实心渐变，颜色与文字色不被冲淡；
+ *   · 深色主题下银行卡片卡面也不受透明度影响；
+ *   · 需要改用户偏好的两处（背景卡片透明度、主题）都在 finally 里还原。
  */
 const { withTab, sleep } = require('./harness');
 const { login, APP } = require('./reminders-app');
@@ -31,37 +30,17 @@ const api = (page, path, method = 'GET', body = null) => page.evaluate(async ({ 
   return res.json().catch(() => null);
 }, { base: BASE, path, method, body });
 
-/** "rgba(250, 171, 21, 0.39)" / "rgb(255, 255, 255)" / "rgb(30, 41, 59)" → [r,g,b,a] */
+/** "rgba(250, 171, 21, 0.39)" / "rgb(255, 255, 255)" → [r,g,b,a] */
 function parseColor(value) {
   const m = /rgba?\(([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\)/.exec(String(value || ''));
   if (!m) return null;
   return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
 }
 
-/** WCAG 对比度（取 ink 与「叠出来的底色」）。 */
-function contrast([r1, g1, b1], [r2, g2, b2]) {
-  const lum = ([r, g, b]) => {
-    const f = (v) => {
-      const c = v / 255;
-      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    };
-    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-  };
-  const l1 = lum([r1, g1, b1]);
-  const l2 = lum([r2, g2, b2]);
-  const [hi, lo] = l1 > l2 ? [l1, l2] : [l2, l1];
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/** 卡面渐变第一段颜色 + 透明度（三个卡面共用一套口径）。 */
+/** 卡面渐变第一段颜色 + 透明度。 */
 function gradientStop(backgroundImage) {
   const m = /(rgba?\([^)]+\))/.exec(String(backgroundImage || ''));
   return m ? parseColor(m[1]) : null;
-}
-
-/** 半透明颜色叠在底色上看起来的颜色。 */
-function blend([r, g, b, a], backdrop) {
-  return [0, 1, 2].map((i) => Math.round([r, g, b][i] * a + backdrop[i] * (1 - a)));
 }
 
 async function setTheme(page, mode) {
@@ -93,20 +72,22 @@ async function setTheme(page, mode) {
   });
 }
 
-/** 把透明度写成偏好，再回到信用卡页读三个卡面的实际样式。 */
-async function faceStateAt(page, opacity) {
+/** 把透明度写成偏好，回到信用卡页读背景卡片、时间卡片、两种银行卡片卡面的实际样式。 */
+async function stateAt(page, opacity) {
   await api(page, '/api/configs', 'PUT', { key: 'card_bg_opacity', value: String(opacity) });
   await page.goto(BASE + '/admin/list/13', { waitUntil: 'domcontentloaded' });
   await sleep(1900);
   return page.evaluate(() => {
     const strip = document.querySelector('[data-billing-strip]');
     const mini = document.querySelector('[data-billing-card]');
+    const outer = document.querySelector('[data-card-item]');
     const face = document.querySelector('[data-card-face]');
-    if (!strip || !mini || !face) return null;
+    if (!strip || !mini || !outer || !face) return null;
     const cs = (el) => getComputedStyle(el);
     return {
       cssVar: cs(document.documentElement).getPropertyValue('--card-bg-opacity').trim(),
       stripBg: cs(strip).backgroundColor,
+      outerBg: cs(outer).backgroundColor,
       miniGradient: cs(mini).backgroundImage,
       miniInk: cs(mini).color,
       faceGradient: cs(face).backgroundImage,
@@ -124,75 +105,99 @@ async function faceStateAt(page, opacity) {
     const oldOpacity = before.card_bg_opacity !== undefined ? String(before.card_bg_opacity) : '90';
     const oldTheme = await page.evaluate(() => localStorage.getItem('reminder-theme-mode') || 'system');
     try {
-      // ── 1. 100%：与改动前完全一致（不透明白 + 白色字） ──
-      const full = await faceStateAt(page, 100);
-      check('拿到信用卡页的三个卡面（时间卡片 / 缩略卡面 / 大卡面）', !!full, JSON.stringify(full));
+      // ── 1. 100%：背景卡片、时间卡片、银行卡片卡面都实心 ──
+      const full = await stateAt(page, 100);
+      check('拿到信用卡页的背景卡片 / 时间卡片 / 两种银行卡片卡面', !!full, JSON.stringify(full));
       if (full) {
         const strip = parseColor(full.stripBg);
+        const outer = parseColor(full.outerBg);
         const mini = gradientStop(full.miniGradient);
         const face = gradientStop(full.faceGradient);
-        check('100%：时间卡片是不透明白（和改之前一样）', !!strip && strip[3] === 1, full.stripBg);
-        check('100%：彩色卡面渐变不带透明度', !!mini && mini[3] === 1 && !!face && face[3] === 1,
+        check('100%：时间卡片与背景卡片不透明', !!strip && strip[3] === 1 && !!outer && outer[3] === 1,
+          `${full.stripBg} / ${full.outerBg}`);
+        check('100%：银行大卡面与缩略卡面实心',
+          !!mini && mini[3] === 1 && !!face && face[3] === 1,
           `${full.miniGradient} / ${full.faceGradient}`);
-        check('100%：卡面仍是白字', full.miniInk === 'rgb(255, 255, 255)' && full.faceInk === 'rgb(255, 255, 255)',
-          `${full.miniInk} / ${full.faceInk}`);
       }
 
-      // ── 2. 39%（用户当前的档位）：三处都半透明、字转深色且看得清 ──
-      const soft = await faceStateAt(page, 39);
-      if (soft) {
+      // ── 2. 39%：只让背景卡片半透明，银行卡片卡面纹丝不动 ──
+      const soft = await stateAt(page, 39);
+      if (full && soft) {
         const strip = parseColor(soft.stripBg);
+        const outer = parseColor(soft.outerBg);
         const mini = gradientStop(soft.miniGradient);
         const face = gradientStop(soft.faceGradient);
-        check('39%：时间卡片背景变成半透明白', !!strip && Math.abs(strip[3] - 0.39) < 0.02, soft.stripBg);
-        check('39%：头部缩略卡面跟着变半透明', !!mini && Math.abs(mini[3] - 0.39) < 0.02, soft.miniGradient);
-        check('39%：大卡面跟着变半透明', !!face && Math.abs(face[3] - 0.39) < 0.02, soft.faceGradient);
-        check('39%：卡面文字自动转深色（亮底）',
-          soft.miniInk === 'rgb(15, 23, 42)' && soft.faceInk === 'rgb(15, 23, 42)',
-          `${soft.miniInk} / ${soft.faceInk}`);
-        const ink = parseColor(soft.faceInk);
-        const visible = face && ink ? contrast(ink, blend(face, [255, 255, 255])) : 0;
-        check(`39%：字和叠出来的底色对比度够（实测 ${visible.toFixed(2)}:1）`, visible >= 3, String(visible));
+        check('39%：时间卡片背景变成半透明', !!strip && Math.abs(strip[3] - 0.39) < 0.02, soft.stripBg);
+        check('39%：外层背景卡片变成半透明', !!outer && Math.abs(outer[3] - 0.39) < 0.02, soft.outerBg);
+        check('39%：银行大卡面保持实心（不跟透明度变淡）', !!face && face[3] === 1, soft.faceGradient);
+        check('39%：头部缩略卡面保持实心', !!mini && mini[3] === 1, soft.miniGradient);
+        check('39%：银行卡片渐变与 100% 完全一致',
+          soft.faceGradient === full.faceGradient && soft.miniGradient === full.miniGradient,
+          `${soft.faceGradient} / ${full.faceGradient}`);
+        check('39%：银行卡片文字色与 100% 完全一致',
+          soft.faceInk === full.faceInk && soft.miniInk === full.miniInk,
+          `${soft.faceInk} / ${full.faceInk}`);
       }
 
-      // ── 3. 其它档位也跟着走（不是只有 39% 这一档写死） ──
-      const mid = await faceStateAt(page, 70);
-      const low = await faceStateAt(page, 20);
-      const midMini = mid ? gradientStop(mid.miniGradient) : null;
-      const lowMini = low ? gradientStop(low.miniGradient) : null;
-      check('70%：缩略卡面透明度 0.7', !!midMini && Math.abs(midMini[3] - 0.7) < 0.02, String(midMini));
-      check('20%（最低档）：缩略卡面透明度 0.2', !!lowMini && Math.abs(lowMini[3] - 0.2) < 0.02, String(lowMini));
-      const lowStrip = low ? parseColor(low.stripBg) : null;
-      check('20%：时间卡片也跟着降到 0.2', !!lowStrip && Math.abs(lowStrip[3] - 0.2) < 0.02, String(lowStrip));
+      // ── 3. 最低档 20%：背景继续变透明，银行卡依旧是实心 ──
+      const low = await stateAt(page, 20);
+      if (full && low) {
+        const strip = parseColor(low.stripBg);
+        const outer = parseColor(low.outerBg);
+        const mini = gradientStop(low.miniGradient);
+        const face = gradientStop(low.faceGradient);
+        check('20%：时间卡片背景降到 0.2', !!strip && Math.abs(strip[3] - 0.2) < 0.02, low.stripBg);
+        check('20%：外层背景卡片降到 0.2', !!outer && Math.abs(outer[3] - 0.2) < 0.02, low.outerBg);
+        check('20%：银行卡片大卡面仍实心', !!face && face[3] === 1, low.faceGradient);
+        check('20%：银行卡片缩略卡面仍实心', !!mini && mini[3] === 1, low.miniGradient);
+        check('20%：银行卡片渐变与文字色与 100% 完全一致',
+          low.faceGradient === full.faceGradient && low.miniGradient === full.miniGradient
+          && low.faceInk === full.faceInk && low.miniInk === full.miniInk,
+          JSON.stringify({ low, full }));
+      }
 
-      // ── 4. 深色主题：半透明卡面叠在暗底上，字要转回白色 ──
+      // ── 4. 深色主题：背景卡片仍跟透明度，银行卡片卡面不受影响 ──
       await api(page, '/api/configs', 'PUT', { key: 'card_bg_opacity', value: '39' });
       const themeSet = await setTheme(page, 'dark');
       check('能切到深色主题', themeSet === 'ok', themeSet);
       await page.goto(BASE + '/admin/list/13', { waitUntil: 'domcontentloaded' });
       await sleep(1900);
       const dark = await page.evaluate(() => {
+        const strip = document.querySelector('[data-billing-strip]');
+        const outer = document.querySelector('[data-card-item]');
         const mini = document.querySelector('[data-billing-card]');
         const face = document.querySelector('[data-card-face]');
         return {
           isDark: document.documentElement.classList.contains('dark'),
+          stripBg: strip ? getComputedStyle(strip).backgroundColor : '',
+          outerBg: outer ? getComputedStyle(outer).backgroundColor : '',
           miniGradient: mini ? getComputedStyle(mini).backgroundImage : '',
           miniInk: mini ? getComputedStyle(mini).color : '',
+          faceGradient: face ? getComputedStyle(face).backgroundImage : '',
           faceInk: face ? getComputedStyle(face).color : '',
         };
       });
-      check('深色主题下卡面依然半透明', Math.abs((gradientStop(dark.miniGradient) || [0, 0, 0, 1])[3] - 0.39) < 0.02, dark.miniGradient);
-      check('深色主题下卡面文字转白色', dark.miniInk === 'rgb(255, 255, 255)' && dark.faceInk === 'rgb(255, 255, 255)',
-        `${dark.miniInk} / ${dark.faceInk}`);
-      const dInk = parseColor(dark.faceInk);
-      const dStop = gradientStop(dark.miniGradient);
-      const dVisible = dInk && dStop ? contrast(dInk, blend(dStop, [15, 23, 42])) : 0;
-      check(`深色下字与叠出来的底色对比度够（实测 ${dVisible.toFixed(2)}:1）`, dVisible >= 3, String(dVisible));
+      const darkStrip = parseColor(dark.stripBg);
+      const darkOuter = parseColor(dark.outerBg);
+      const darkMini = gradientStop(dark.miniGradient);
+      const darkFace = gradientStop(dark.faceGradient);
+      check('深色主题下背景卡片仍跟随 39% 透明度',
+        !!darkStrip && Math.abs(darkStrip[3] - 0.39) < 0.02 && !!darkOuter && Math.abs(darkOuter[3] - 0.39) < 0.02,
+        `${dark.stripBg} / ${dark.outerBg}`);
+      check('深色主题下银行大/小卡面仍实心',
+        !!darkFace && darkFace[3] === 1 && !!darkMini && darkMini[3] === 1,
+        `${dark.faceGradient} / ${dark.miniGradient}`);
+      if (full) {
+        check('深色主题下银行卡片渐变与文字色与浅色 100% 一致',
+          dark.faceGradient === full.faceGradient && dark.miniGradient === full.miniGradient
+          && dark.faceInk === full.faceInk && dark.miniInk === full.miniInk,
+          JSON.stringify({ dark, full }));
+      }
     } finally {
       await api(page, '/api/configs', 'PUT', { key: 'card_bg_opacity', value: oldOpacity });
       if (oldTheme !== 'dark') { await setTheme(page, oldTheme); await sleep(400); }
       const restored = (await api(page, '/api/configs')).data || {};
-      check('卡片透明度偏好已还原', String(restored.card_bg_opacity) === oldOpacity,
+      check('背景卡片透明度偏好已还原', String(restored.card_bg_opacity) === oldOpacity,
         `${restored.card_bg_opacity} / 原 ${oldOpacity}`);
     }
   }, { width: 1440, height: 1000 });
