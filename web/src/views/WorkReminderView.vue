@@ -103,20 +103,29 @@
               <ListIcon :name="authStore.workReminderIcon" :size="18" />
             </span>
             <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <div class="flex min-w-0 items-baseline gap-x-2">
                 <h2
-                  class="break-words text-sm font-extrabold leading-5"
-                  :class="task.effective_completed ? 'text-muted-foreground' : 'text-foreground'"
+                  class="min-w-0 truncate text-sm font-extrabold leading-5"
+                  :class="[
+                    task.effective_completed ? 'text-muted-foreground' : 'text-foreground',
+                    task.notes ? 'max-w-[45%] shrink-0' : 'max-w-full',
+                  ]"
+                  :title="task.title"
                   data-work-title
                 >{{ task.title }}</h2>
                 <p
                   v-if="task.notes"
-                  class="min-w-0 flex-1 whitespace-pre-line break-words text-[11px] leading-4"
+                  class="min-w-0 flex-1 truncate text-[11px] leading-4"
                   :class="task.effective_completed ? 'text-muted-foreground/70' : 'text-muted-foreground'"
+                  :title="task.notes"
                   data-work-notes
                 >{{ task.notes }}</p>
               </div>
-              <p class="mt-0.5 text-[10px] font-bold tracking-[0.12em] text-muted-foreground" data-work-meta>
+              <p
+                class="mt-0.5 truncate text-[10px] font-bold tracking-[0.12em] text-muted-foreground"
+                :title="workMainMetaText(task)"
+                data-work-meta
+              >
                 工作安排 · 主任务
                 <span v-if="task.children.length" class="ml-1.5" data-work-subcount>· {{ task.children.length }} 个子任务</span>
                 <span
@@ -138,7 +147,7 @@
           <!-- 主任务时间段：有子任务时显示，子任务时间只能在时间段内选择 -->
           <div
             v-if="task.children.length"
-            class="mx-3 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-2 sm:mx-4 sm:mb-4"
+            class="mx-3 mb-3 flex min-h-[44px] flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-2 sm:mx-4 sm:mb-4"
             data-work-main-range
           >
             <span class="work-field-label">主任务时间段</span>
@@ -156,7 +165,7 @@
           <!-- 单主任务：提醒时间/重复周期/进度都设在主任务自己身上 -->
           <div
             v-if="!task.children.length"
-            class="mx-3 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-2 sm:mx-4 sm:mb-4"
+            class="mx-3 mb-3 flex min-h-[44px] flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-2 sm:mx-4 sm:mb-4"
             data-work-main-reminder
           >
             <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(task) }" data-work-due @click="openEdit(task)">
@@ -245,15 +254,19 @@
                   </svg>
                 </button>
                 <div class="min-w-0 flex-1">
-                  <div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                  <div class="flex min-w-0 items-baseline gap-x-1.5">
                     <p
-                      class="break-words text-[13px] font-bold leading-5 text-foreground"
-                      :class="{ 'text-muted-foreground line-through': child.effective_completed }"
+                      class="min-w-0 truncate text-[13px] font-bold leading-5 text-foreground"
+                      :class="[
+                        { 'text-muted-foreground line-through': child.effective_completed },
+                        child.notes ? 'max-w-[45%] shrink-0' : 'max-w-full',
+                      ]"
+                      :title="child.title"
                       data-work-title
                     >{{ child.title }}</p>
-                    <p v-if="child.notes" class="min-w-0 flex-1 whitespace-pre-line break-words text-[11px] leading-4" :class="child.effective_completed ? 'text-muted-foreground/70' : 'text-muted-foreground'" data-work-notes>{{ child.notes }}</p>
+                    <p v-if="child.notes" class="min-w-0 flex-1 truncate text-[11px] leading-4" :class="child.effective_completed ? 'text-muted-foreground/70' : 'text-muted-foreground'" :title="child.notes" data-work-notes>{{ child.notes }}</p>
                   </div>
-                  <p class="mt-0.5 text-[10px] font-bold tracking-[0.12em] text-muted-foreground" data-work-meta>工作安排 · 子任务</p>
+                  <p class="mt-0.5 truncate text-[10px] font-bold tracking-[0.12em] text-muted-foreground" title="工作安排 · 子任务" data-work-meta>工作安排 · 子任务</p>
                 </div>
                 <div class="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
                   <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(child), 'work-chip-ended': child.effective_completed }" data-work-due @click="openEdit(child)">
@@ -618,6 +631,18 @@ function formatDue(value: string | null | undefined) {
   if (d.toDateString() === tomorrow.toDateString()) return `明天 ${time}`
   if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日 ${time}`
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${time}`
+}
+
+/** 主任务卡片标题下方那行信息的完整文本；窄屏裁切时用 title 悬停看全。 */
+function workMainMetaText(task: WorkTask) {
+  let text = '工作安排 · 主任务'
+  if (task.children.length) text += ` · ${task.children.length} 个子任务`
+  if (task.effective_completed) {
+    text += task.waiting_next_cycle && task.next_cycle_at
+      ? ` · 等待下次循环 · ${formatDue(task.next_cycle_at)}`
+      : ' · 已结束'
+  }
+  return text
 }
 
 function toLocalInput(value: string | null | undefined) {
