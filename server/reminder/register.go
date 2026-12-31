@@ -195,6 +195,17 @@ func init() {
 		},
 	})
 
+	// 0.61.1：修正信用卡还款提醒的旧文案（「还款日前 N 天会提前提醒一次」），
+	// 并把与账单已还周期/完成记录错位的还款日提醒拉回下一期。
+	// 详见 card_repair.go；同步落地后也会再跑一遍，处理同步把旧状态盖回来的情况。
+	database.Upgrades = append(database.Upgrades, database.Upgrade{
+		Version: "0.61.1", Name: "repair_card_reminders",
+		Upgrade: func(db *gorm.DB) error {
+			_, err := repairCardReminders(db)
+			return err
+		},
+	})
+
 	database.RegisterModels(
 		&List{}, &Reminder{}, &ReminderChannel{}, &Completion{},
 		// 「提醒@他」：多人之间互相推的提醒消息（见 nudge.go）

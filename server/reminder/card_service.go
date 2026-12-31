@@ -54,10 +54,31 @@ const (
 	cardDueClockMinute = 59
 )
 
+// cardReminderWindowNote 是还款提醒的提醒窗口说明（用户 2026-10-13：「信用卡还款从
+// 账单日开始，直到还款日」）。旧版「还款日前 N 天会提前提醒一次」的单独提前提醒
+// 已在 0.26.0 取消，备注里不能再写那一行。
+const cardReminderWindowNote = "账单日起提醒，还款日 23:59 到期"
+
 // cardDayAt 返回「从今天算起还没过去的那个每月 day 号」的指定时刻（默认还款日的 23:59）。
 func cardDayAt(day int, now time.Time, hour, minute int) time.Time {
 	d := nextDayOccurrence(day, now)
 	return time.Date(d.Year(), d.Month(), d.Day(), hour, minute, 0, 0, d.Location())
+}
+
+// withCardDueClock 把某一天统一成信用卡还款提醒的到期时刻（23:59）。
+func withCardDueClock(day time.Time) time.Time {
+	return time.Date(day.Year(), day.Month(), day.Day(), cardDueClockHour, cardDueClockMinute, 0, 0, day.Location())
+}
+
+// statementForDueDate 找出某一期还款日对应的账单日：还款日 ≤ 账单日号数的卡是
+// 「本月账单日 → 下月还款日」（跨月），这时账单日要退到上个月。
+func statementForDueDate(card Card, due time.Time) time.Time {
+	statement := dateWithDay(due.Year(), due.Month(), card.StatementDay, due.Location())
+	if statement.After(due) {
+		prev := due.AddDate(0, -1, 0)
+		statement = dateWithDay(prev.Year(), prev.Month(), card.StatementDay, due.Location())
+	}
+	return statement
 }
 
 // cardRemindWindowStart 是信用卡提醒的**提前窗口起点**（用户 2026-10-13：
@@ -87,14 +108,7 @@ func cardRemindWindowStart(db *gorm.DB, item Reminder) (time.Time, bool) {
 		}
 		return due.AddDate(0, 0, -card.AdvanceDays), true
 	case cardRoleDue:
-		// 这一期还款日对应的账单日：账单日在还款日之前 —— 还款日 ≤ 账单日 号数的卡是
-		// 「本月账单日 → 下月还款日」（跨月），这时账单日要退到上个月。
-		statement := dateWithDay(due.Year(), due.Month(), card.StatementDay, due.Location())
-		if statement.After(due) {
-			prev := due.AddDate(0, -1, 0)
-			statement = dateWithDay(prev.Year(), prev.Month(), card.StatementDay, due.Location())
-		}
-		return statement, true
+		return statementForDueDate(card, due), true
 	}
 	return time.Time{}, false
 }
@@ -207,9 +221,7 @@ func cardPlanNote(card Card, summary *CardSummary) string {
 	if summary != nil {
 		lines = append(lines, fmt.Sprintf("账单日到还款日 %d 天（免息期）", summary.GraceDays))
 	}
-	if card.AdvanceDays > 0 {
-		lines = append(lines, fmt.Sprintf("还款日前 %d 天会提前提醒一次", card.AdvanceDays))
-	}
+	lines = append(lines, cardReminderWindowNote)
 	if notes := strings.TrimSpace(card.Notes); notes != "" {
 		lines = append(lines, notes)
 	}
@@ -486,20 +498,29 @@ func payStatement(db *gorm.DB, userID uint, card Card, period string, amount int
 		}
 		row.PaidAt = &now
 		row.PaidAmount = amount
-		// 顺带完成这张卡的「还款日」提醒：完成记录里就有了这一笔，
-		// 列表页的「已完成」与完成历史都能看到。
-		var reminder Reminder
-		found := tx.Where("user_id = ? AND card_id = ? AND card_role = ? AND deleted_at IS NULL",
-			userID, card.ID, cardRoleDue).First(&reminder)
-		if errors.Is(found.Error, gorm.ErrRecordNotFound) {
-			return nil
+		// 顺带完成这张卡的「还款日」提醒，但只完成**这一期**对应的那一次：
+		//
+		// 用户可能在任务列表里先勾过本期提醒（或因为同步/手动改期让提醒已经到了
+		// 下一期），这时再从卡片点「还款」不能把下一期也顺手完成。2026-12-18 的
+		// 信用贷就因此一次还款写了两条完成记录、提醒从 12 月直接滚到 2 月。
+		var reminders []Reminder
+		if err := tx.Where("user_id = ? AND card_id = ? AND card_role = ? AND deleted_at IS NULL AND completed_at IS NULL",
+			userID, card.ID, cardRoleDue).Find(&reminders).Error; err != nil {
+			return err
 		}
-		if found.Error != nil {
-			return found.Error
+		for i := range reminders {
+			if reminders[i].DueAt == nil {
+				continue
+			}
+			due := reminders[i].DueAt.In(shanghai())
+			if periodOf(statementForDueDate(card, due)) != period {
+				continue
+			}
+			// 复用现成的完成逻辑：重复提醒会写一条完成历史并把 due_at 滚到下一期
+			_, err := completeReminderAt(tx, userID, reminders[i].ID, now)
+			return err
 		}
-		// 复用现成的完成逻辑：重复提醒会写一条完成历史并把 due_at 滚到下一期
-		_, err := completeReminder(tx, userID, reminder.ID)
-		return err
+		return nil
 	})
 	return row, err
 }

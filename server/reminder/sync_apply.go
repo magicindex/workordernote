@@ -67,6 +67,16 @@ func applySyncSnapshot(db *gorm.DB, snap syncSnapshot) (syncApplyStats, error) {
 		if err := applySyncCompletions(tx, snap, users, reminderID, &stats); err != nil {
 			return err
 		}
+		// 同步可能把某台机器上的旧提醒状态盖回来（尤其是“已还账单还挂着旧还款日提醒”
+		// 或“同一笔还款多出一条下一期完成记录”）。这里在同一个事务里按账单与完成记录
+		// 再校准一次，保证两端收敛到同一个一致状态。没有不一致时不写库。
+		if repaired, err := repairCardReminders(tx); err != nil {
+			return err
+		} else {
+			stats.RemindersUpdated += repaired.Reminders
+			stats.CompletionsDeleted += repaired.RemovedCompletions
+			stats.AffectedUsers = append(stats.AffectedUsers, repaired.Users...)
+		}
 		tableID, err := applySyncTimetables(tx, snap, users, settings.InstanceID, &stats)
 		if err != nil {
 			return err

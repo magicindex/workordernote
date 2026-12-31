@@ -494,8 +494,10 @@ func TestPaidPeriodAdvancesToNextCycle(t *testing.T) {
 	if after.Summary == nil || after.Summary.DueDate != "2026-11-19" {
 		t.Fatalf("倒计时应跟着跳到 2026-11-19，实际 %+v", after.Summary)
 	}
-	if after.UnpaidCount != 0 || after.UnpaidTotal != 0 {
-		t.Fatalf("已还的期不该再算进未还合计：%d 期 / %d 分", after.UnpaidCount, after.UnpaidTotal)
+	// 0.54.0 起口径是「待还合计 = 当期应还 + 更早未还，每期都应还，当期永远算 1 期」。
+	// 所以还掉上一期后，未还期数是下一期这 1 期（金额 0），不是 0 期。
+	if after.UnpaidCount != 1 || after.UnpaidTotal != 0 {
+		t.Fatalf("已还的期金额应清零，剩余未还的下一期仍算 1 期：%d 期 / %d 分", after.UnpaidCount, after.UnpaidTotal)
 	}
 }
 

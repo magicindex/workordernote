@@ -60,8 +60,9 @@ type Card struct {
 
 	StatementDay int `json:"statement_day"` // 每月账单日 1–31
 	DueDay       int `json:"due_day"`       // 每月还款日 1–31
-	// AdvanceDays：还款日前几天额外提醒一次（0 = 不提醒）。
-	// default:0 而不是 3：GORM 会跳过「带 default 标签的零值字段」，
+	// AdvanceDays：**历史字段**。旧版「还款日前 N 天单独提醒一次」已经并入
+	// 「账单日起提醒到还款日」窗口，0.26.0 起不再生成提前提醒；字段保留只用于
+	// 兼容老数据与同步。default:0 而不是 3：GORM 会跳过「带 default 标签的零值字段」，
 	// 用 3 做默认值会让「明确填 0」被数据库改回 3（这个坑踩过一次）。
 	AdvanceDays int  `gorm:"not null;default:0" json:"advance_days"`
 	AutoRepeat  bool `gorm:"not null;default:false" json:"auto_repeat"`
