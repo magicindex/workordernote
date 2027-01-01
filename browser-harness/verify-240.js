@@ -2,9 +2,10 @@
  * 手机版新建卡片精简（用户 2027-01-01：「优化一下手机页面 新建 卡片，要求精简」）。
  *
  * 保留全部功能，只压缩手机端排版：
- *   - 手机端（≤640px）芯片高度 26px、间距 3px、卡片内边距 10px，
+ *   - 手机端（≤640px）芯片高度 26px、间距 3px、内边距 6px、卡片内边距 10px，
  *     390px / 360px 下 任务/记事/今天/明天/清单/更多 排成一行；
- *     清单名用 4 个字（生产默认清单是「工作安排」这种长度）验证也不换行；
+ *     清单名用 4 个字（生产默认清单是「工作安排」这种长度），再放一个长名清单
+ *     把下拉撑到最宽 80px（生产就是多清单），验证 360px 下也不换行；
  *   - 320px 下不横向溢出（「更多」可自然换行）；
  *   - 手机端「更多」按钮隐藏图标（文字仍清晰）；
  *   - 桌面端保持原样：芯片高度 32px、卡片内边距 20px、「更多」图标仍显示。
@@ -21,6 +22,8 @@ const SHOTS = path.join(__dirname, 'shots');
 const STAMP = Date.now();
 // 4 个字，和生产默认清单「工作安排」等宽。
 const TEMP_LIST = `自检${String(STAMP).slice(-2)}`;
+// 长名清单只用来把下拉撑到最宽 80px，复现生产多清单场景。
+const LONG_LIST = `超长清单名自检${String(STAMP).slice(-2)}`;
 let passed = 0;
 let failed = 0;
 function check(name, ok, extra = '') {
@@ -109,8 +112,11 @@ const openTodayQuickAdd = async (page) => {
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
     const created = await api(page, '/api/reminder/lists', 'POST', { name: TEMP_LIST, color: 'blue' });
     const tempListId = created.body?.data?.id ?? null;
-    check('已建一个 4 字临时清单（验证长清单名排版）', !!tempListId,
-      tempListId ? `${TEMP_LIST} id=${tempListId}` : JSON.stringify(created.body).slice(0, 120));
+    const createdLong = await api(page, '/api/reminder/lists', 'POST', { name: LONG_LIST, color: 'emerald' });
+    const longListId = createdLong.body?.data?.id ?? null;
+    check('已建 4 字与长名两个临时清单（4 字待选、长名把下拉撑到 80px）',
+      !!tempListId && !!longListId,
+      JSON.stringify({ tempListId, longListId, long: LONG_LIST, body: createdLong.body }).slice(0, 200));
     const opened = await openTodayQuickAdd(page);
     check('手机端：能打开新建卡片', opened === true);
 
@@ -150,10 +156,11 @@ const openTodayQuickAdd = async (page) => {
     await page.setViewport({ width: 360, height: 844, isMobile: true, hasTouch: true });
     await sleep(600);
     const m360 = await measure(page);
-    check('360px：4 字清单名下主行仍排成一行、无横向溢出',
-      m360 && m360.rows === 1 && m360.listText === TEMP_LIST && m360.cardHeight <= 110
-        && !m360.overflow && !m360.pageOverflow,
-      JSON.stringify({ rows: m360?.rows, listText: m360?.listText, cardHeight: m360?.cardHeight, overflow: m360?.overflow }));
+    check('360px：多清单（下拉最宽 80px）下主行仍排成一行、无横向溢出',
+      m360 && m360.rows === 1 && m360.listText === TEMP_LIST && m360.listWidth >= 79
+        && m360.cardHeight <= 110 && !m360.overflow && !m360.pageOverflow,
+      JSON.stringify({ rows: m360?.rows, listText: m360?.listText, listWidth: m360?.listWidth,
+        cardHeight: m360?.cardHeight, overflow: m360?.overflow }));
     await page.screenshot({ path: path.join(SHOTS, 'quick-compact-360.png') });
 
     await page.setViewport({ width: 320, height: 844, isMobile: true, hasTouch: true });
@@ -171,9 +178,11 @@ const openTodayQuickAdd = async (page) => {
       sel.dispatchEvent(new Event('change', { bubbles: true }));
     }, originalListValue);
     await sleep(250);
-    if (tempListId) {
-      const removed = await api(page, `/api/reminder/lists/${tempListId}`, 'DELETE');
-      check('临时清单已清理', removed.status === 200, String(removed.status));
+    if (tempListId || longListId) {
+      const removedList = tempListId ? await api(page, `/api/reminder/lists/${tempListId}`, 'DELETE') : { status: 0 };
+      const removedLong = longListId ? await api(page, `/api/reminder/lists/${longListId}`, 'DELETE') : { status: 0 };
+      check('临时清单已清理', removedList.status === 200 && removedLong.status === 200,
+        JSON.stringify({ temp: removedList.status, long: removedLong.status }));
     }
 
     await page.setViewport({ width: 1440, height: 900 });

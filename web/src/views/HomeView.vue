@@ -2608,7 +2608,7 @@ function onShortcut(e: KeyboardEvent) {
 /* 手机端新建卡片精简（用户 2027-01-01）：芯片更矮更窄、间距收紧，
    让 任务/记事/今天/明天/清单/更多 尽量排在一行；桌面端保持原尺寸。 */
 @media (max-width: 640px) {
-  .quick-card .quick-chip { height: 26px; padding-left: 7px; padding-right: 7px; gap: 3px; }
+  .quick-card .quick-chip { height: 26px; padding-left: 6px; padding-right: 6px; gap: 3px; }
 }
 /* 收起态的「新建」按钮（用户要求：新建提醒控件折叠成一个按钮、放到搜索框左边）：
    **实线边框 + 流光**（.flow-frame 那条旋转的 1px 光带，见 style.css）——
