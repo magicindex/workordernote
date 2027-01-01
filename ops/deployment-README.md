@@ -1,4 +1,4 @@
-# 工作序记 (WorkOrderNote) 0.61.2
+# 工作序记 (WorkOrderNote) 0.62.0
 
 任务、记事与日历一体的提醒应用。飞牛 NAS 上以 Docker 部署。
 
@@ -8,7 +8,7 @@
 ## 访问
 
 - 201（本机）应用中心版：<http://192.168.3.201:8907/>，容器 `workordernote-store`，镜像
-  `ghcr.io/magicindex/workordernote:0.61.2`，数据 `/vol1/@appdata/com.cyberzero.workordernote/data`
+  `ghcr.io/magicindex/workordernote:0.62.0`，数据 `/vol1/@appdata/com.cyberzero.workordernote/data`
 - 200（远端）应用中心版：<http://192.168.3.200:8907/>，同上镜像与数据路径
 - 旧的 8906 生产容器（`/vol1/1000/Docker/workordernote/docker-compose.yml`）当前未运行；
   实际在用的是应用中心商店版容器，两者共用同一份数据，**不要同时启动**。
@@ -363,6 +363,14 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
   `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
   应用中心桌面打开并绑定飞牛账号。
+- **0.62.0 工作提醒：主任务整组重复、日期按周期显示，更新 201/200 容器（2027-01-01 14:3x）**：用户 2027-01-01 说「部署 发版」。
+  · 源码 `52b3bd6`（本地 tag `v0.62.0`）；镜像 `ghcr.io/magicindex/workordernote:0.62.0`（image ID `sha256:67ee52043d0a48811d858a7029c4d1b74d3d0aeb207fe5851208980b2ddcde05`，digest `sha256:f459ac824817f7d73b4bdde1f560be5e2e20e3917a6f9f3d5b464e4a6fe7898a`，94.3MB；干净运行层）；已推 GHCR 与 Gitea 内网仓库 `0.62.0` + `latest`；商店包 `release/0.62.0/com.cyberzero.workordernote_0.62.0_amd64.fpk`（sha256 `449d8374c09989919dc3741fc33eaaed2d8ce7a526bed0106b1c36407015044b`，1,101,879 B）。本次合入待发布 271（主任务整组重复）、272（日期按重复周期显示）和「给主任务新增第一个子任务」修复；无数据库结构变更、无新迁移记录。
+  · 201：停应用 → 备份 `data.bak-pre0620-20270101-143834.tgz`（16M，16,680,473 B）→ uninstall → install-fpk 0.62.0（volume 1）→ 停应用 → 恢复 data（817:810）→ start；`/api/version` = 0.62.0 / 52b3bd6；升级前后数据计数一致：1 用户 / 2386 提醒 / 710 清单 / 227 完成记录 / 2 养车记录，DB 9,191,424 B；工作提醒 2 主任务 / 7 子任务（open 4、completed 5、overdue 0）。
+  · 200：镜像 `docker save`（91M，95,282,688 B）→ 上传 `/vol1/1000/Docker/workordernote/0620/` → `imageLoad` 预载（两机 image ID 相同）；FPK 上传 → 停应用 → 备份 `data.bak-pre0620-20270101-144123.zip`（25,584,290 B）→ uninstall → install-fpk 0.62.0（remote-path）→ 停应用 → 删除 data 并解压备份到 `${TRIM_PKGVAR}` → chown 946 → start；`/api/version` = 0.62.0 / 52b3bd6；DB 3,235,840 B，2 个账号保留（王耀辉 / 郭朋飞）；工作提醒 2 主任务 / 7 子任务与 201 一致。
+  · 201/200 手动同步：201 14:44:08 ok（拉取跳过 1279、推送跳过 1625），200 14:44:09 ok（拉取跳过 1625、推送跳过 1279），对端 0.62.0、2 个账号，无新增/更新/删除；郭朋飞仅 200 有，正常跳过。
+  · 生产只读验证：201/200 均 0.62.0 / 52b3bd6；工作提醒页说明含整组重复；现有带子任务主任务的编辑弹窗有「重复周期」（不重复/每天/每周/每月/每年）和主任务时间段字段；现有每年重复子任务日期显示完整年月日；各 12/12，未保存/修改任何设置。
+  · 仓库发版：发布提交 `52b3bd6` 与 tag `v0.62.0` 已推 GitHub 与 Gitea；GitHub Release **v0.62.0（id 506207441，已设为 latest）**、Gitea Release **v0.62.0（id 326）**，各上传 7 个资产：商店包、原生包 `workordernote_0.62.0_amd64.fpk`（sha256 `b4328c766612cab5be7b79f58d496eafd0493ca19449519fa545dad161504f57`，22,267,322 B）、Linux tar `workordernote-0.62.0-linux-amd64.tar.gz`（sha256 `94997dcd980a0c77d80d8426fe4e93c200c2fecf8b92b897d891242f69a2ff3d`，21,653,637 B）、`docker-compose.yml`、`CHANGELOG.md`、`screenshots-0.62.0.zip`、`SHA256SUMS`；回读校验 GitHub digest 与 Gitea 下载 sha256 均与本地一致，GitHub `latest` = v0.62.0。
+  · 验证：`go test ./reminder` 整包通过；`npm run build`、`go build ./...`、`go vet ./...` 通过；发布镜像 0.62.0 隔离全新库 `verify-236` 16/16、`verify-237` 9/9、`verify-226` 34/34、`verify-234` 28/28、`verify-229` 21/21、`verify-228` 15/15；201/200 容器 healthy。升级后 200 临时镜像/FPK 已删除，保留数据备份；201 保留 `/tmp/workordernote-0.62.0.tar` 与数据备份。本版包含 271、272。
 - **0.61.2 偏好设置：垃圾箱自动清空移到功能开关最下面，更新 201/200 容器（2027-01-01 11:3x）**：用户 2027-01-01 说「部署」。
   · 源码 `9e8e50d`（本地 tag `v0.61.2`）；镜像 `ghcr.io/magicindex/workordernote:0.61.2`（image ID `sha256:353b1043650e69f7d53efa98f113bfdbbd5215805e26ed93a351b28781f270cf`，digest `sha256:faba9af429d9e20e2d8d1a506dd09960b903ab9895662917c301c162da77e30c`，94.3MB；干净运行层）；已推 GHCR 与 Gitea 内网仓库 `0.61.2` + `latest`；商店包 `release/0.61.2/com.cyberzero.workordernote_0.61.2_amd64.fpk`（sha256 `91e69c2f0a72e16de806555d3f7118e2dab8e472c3b41029574e7b9505880e1f`，1,100,780 B）。
   · 201：停应用 → 备份 `data.bak-pre0612-20270101-112922.tgz`（16M，16,631,182 B）→ uninstall → install-fpk 0.61.2（volume 1）→ 停应用 → 恢复 data（817:810）→ start；`/api/version` = 0.61.2 / 9e8e50d；升级前后数据计数一致：1 用户 / 2386 提醒 / 710 清单 / 227 完成记录 / 2 养车记录，DB 9,191,424 B；工作提醒 2 主任务 / 7 子任务（open 4、completed 5、overdue 0）。本版只改前端展示顺序，无数据库结构变更、无新迁移记录（0.61.1 `repair_card_reminders` 记录保留）。
