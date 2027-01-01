@@ -1,4 +1,4 @@
-# 工作序记 (WorkOrderNote) 0.61.0
+# 工作序记 (WorkOrderNote) 0.61.1
 
 任务、记事与日历一体的提醒应用。飞牛 NAS 上以 Docker 部署。
 
@@ -8,7 +8,7 @@
 ## 访问
 
 - 201（本机）应用中心版：<http://192.168.3.201:8907/>，容器 `workordernote-store`，镜像
-  `ghcr.io/magicindex/workordernote:0.61.0`，数据 `/vol1/@appdata/com.cyberzero.workordernote/data`
+  `ghcr.io/magicindex/workordernote:0.61.1`，数据 `/vol1/@appdata/com.cyberzero.workordernote/data`
 - 200（远端）应用中心版：<http://192.168.3.200:8907/>，同上镜像与数据路径
 - 旧的 8906 生产容器（`/vol1/1000/Docker/workordernote/docker-compose.yml`）当前未运行；
   实际在用的是应用中心商店版容器，两者共用同一份数据，**不要同时启动**。
@@ -363,6 +363,13 @@ sha256 一致、`install.sh --force-load` 真的走 `docker load`（输出 `Load
   源目录权限是 `d--------x`，复制后需 `chmod -R u+rwX,go-rwx` 否则应用报
   `Failed to connect database: permission denied`）。200 现在也是网关版 0.51.2，可直接从
   应用中心桌面打开并绑定飞牛账号。
+- **0.61.1 信用卡提醒、卡片透明度与工作提醒排版，更新 201/200 容器（2027-01-01 09:3x）**：用户 2027-01-01 说「部署」。
+  · 源码 `0dc8dd6`（本地 tag `v0.61.1`）；镜像 `ghcr.io/magicindex/workordernote:0.61.1`（image ID `sha256:eb5065b621f307f068bf556fd0dd106b0f89cfc994cc9dffa2f5d22fd6ff2182`，digest `sha256:c73aea8d04d0a96b6af04de498a805d84123be21b18a13ea0a4b7de1579e0e2d`，94.3MB；干净运行层）；已推 GHCR 与 Gitea 内网仓库 `0.61.1` + `latest`；商店包 `release/0.61.1/com.cyberzero.workordernote_0.61.1_amd64.fpk`（sha256 `7b1062d3e9d1fd206101be42867ab2de2f7e13b2d6a4540d4bad37e9a830a3bc`，1,100,812 B）。源码/tag/GitHub·Gitea Release 未推、未上传商店包。
+  · 201：停应用 → 备份 `data.bak-pre0611-20270101-093820.tgz`（16M，16,653,989 B）→ uninstall → install-fpk 0.61.1（volume 1）→ 停应用 → 恢复 data（817:810）→ start；`/api/version` = 0.61.1 / 0dc8dd6；升级前后数据计数一致：1 用户 / 2386 提醒 / 710 清单 / 227 完成记录 / 2 养车记录，DB 9,191,424 B；工作提醒 2 主任务 / 7 子任务（open 4、completed 5、overdue 0）；升级记录 `0.61.1 repair_card_reminders` 于 2027-01-01 09:40:08 写入。
+  · 200：镜像 `docker save`（91M，95,229,440 B）→ 上传 `/vol1/1000/Docker/workordernote/0611/` → `imageLoad` 预载（两机 image ID 相同）；FPK 上传 → 停应用 → 备份 `data.bak-pre0611-20270101-094104.zip`（25,608,145 B）→ uninstall → install-fpk 0.61.1（remote-path）→ 停应用 → 删除 data 并解压备份到 `${TRIM_PKGVAR}` → chown 946 → start；`/api/version` = 0.61.1 / 0dc8dd6；DB 3,235,840 B，2 个账号保留（王耀辉 / 郭朋飞）；工作提醒 2 主任务 / 7 子任务与 201 一致。
+  · 201/200 手动同步：201 09:43:35 ok（拉取跳过 1279、推送跳过 1625），200 09:43:36 ok（拉取跳过 1625、推送跳过 1279），对端 0.61.1、2 个账号，无新增/更新/删除；郭朋飞仅 200 有，正常跳过。生产只读验证：201/200 均 0.61.1 / 0dc8dd6；银行卡大卡面与顶部缩略卡面实心，背景卡片/时间卡片仍跟随 20% 透明度，工作提醒主任务卡片高度一致；各 9/9，未保存/修改任何设置。
+  · 说明：本次开发验证时用 0.61.0 生产备份起的临时实例带双机同步配置，266 的提醒修复在 2026-12-31 18:54 生成、18:58 同步到两端（11 条卡片提醒的备注/周期、1 条多余完成记录软删）；部署前已与升级前备份逐项比对，除目标修复和用户自己的「安全播出值班」外没有测试卡/任务/配置残留。0.61.1 启动迁移仍正常执行并记录，保持幂等。
+  · 验证：发布镜像 0.61.1 隔离副本 `verify-210` 19/19、`verify-234` 28/28；`go build ./...`、`go vet ./...`、`go test ./reminder` 通过；回归 `verify-200` 5/5、`verify-211` 9/9、`verify-187` 3/3、`verify-110` 33/33；201/200 容器 healthy。升级后 200 临时镜像/FPK 已删除，保留数据备份；201 保留 `/tmp/workordernote-0.61.1.tar` 与数据备份。本版包含 265、266、267。发布镜像冒烟时顺手修正 `verify-234` 只统计本用例主任务的子任务（测试脚本，不随镜像发布）。
 - **0.61.0 清单字体颜色，更新 201/200 容器（2026-12-31 17:2x）**：用户 2026-12-31 说「部署」。
   · 源码 `16f7d14`（本地 tag `v0.61.0`）；镜像 `ghcr.io/magicindex/workordernote:0.61.0`（image ID `sha256:8f782df2efc09554bb8fd853b93ed419629dd68a051be14b7698d2352518ff88`，digest `sha256:28411dcfa3b65777f1f0ff7e92206cb016b2fd584644414ace0c0d488c22abd1`，94.2MB；干净运行层）；已推 GHCR 与 Gitea 内网仓库 `0.61.0` + `latest`；商店包 `release/0.61.0/com.cyberzero.workordernote_0.61.0_amd64.fpk`（sha256 `9e7d5548647c8fcc96fe1962d8ab31209904a4b349f47e13d83b9167a5d08e43`，1,100,550 B）。源码/tag/GitHub·Gitea Release 未推、未上传商店包。
   · 201：停应用 → 备份 `data.bak-pre0610-20261231-172325.tgz`（16M，16,436,038 B）→ uninstall → install-fpk 0.61.0（volume 1）→ 停应用 → 恢复 data（817:810）→ start；`/api/version` = 0.61.0 / 16f7d14；升级前后数据一致：1 用户 / 2385 提醒 / 710 清单 / 227 完成记录 / 2 养车记录，DB 9,191,424 B；工作提醒 2 主任务 / 7 子任务（open 4、completed 5、overdue 0）。
