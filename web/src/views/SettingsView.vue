@@ -166,7 +166,13 @@ const selectedGroups: Record<SettingsTab, string[]> = {
   more: [],
 }
 const activeGroups = computed(() => selectedGroups[activeTab.value])
-const featureItems = computed(() => items.value.filter((it) => it.group === 'features'))
+const featureItems = computed(() => {
+  const list = items.value.filter((it) => it.group === 'features')
+  // 「垃圾箱自动清空」放最下面（用户 2027-01-01 截图要求：和「工作提醒」调换位置，
+  // 垃圾箱放最下面）。服务端按 key 字母序返回，这里只在页面展示时把这一项移到最后。
+  const trash = list.filter((it) => it.key === 'trash_auto_clear_days')
+  return [...list.filter((it) => it.key !== 'trash_auto_clear_days'), ...trash]
+})
 const dndItems = computed(() => items.value.filter((it) => it.group === 'dnd'))
 const defaultListId = ref(0)
 const savingDefault = ref(false)
