@@ -293,15 +293,23 @@ func workChannelsOf(db *gorm.DB, userID, reminderID uint) ([]string, error) {
 	return out, nil
 }
 
-// clearWorkMainSchedule 把主任务自己的提醒时间/周期清掉：一旦挂了子任务，
-// 提醒改由各子任务分别负责，主任务不再单独发一次通知。
-func clearWorkMainSchedule(tx *gorm.DB, parent *Reminder) error {
-	if parent.DueAt == nil && (parent.RepeatRule == "" || parent.RepeatRule == "none") && parent.RepeatNotifyMinutes == 0 {
+// clearWorkMainSchedule 把主任务自己的提醒时间清掉：一旦挂了子任务，提醒改由
+// 各子任务分别负责，主任务不再单独发一次通知。
+//
+// preserveRepeat 用于「主任务已经有子任务、本次只是再加一个子任务」的场景：
+// 这时主任务的 repeat_rule 是整组重复周期，要保留；首次给单主任务挂子任务时，
+// 它原来的周期属于主任务自己，要清掉，由子任务接替。
+func clearWorkMainSchedule(tx *gorm.DB, parent *Reminder, preserveRepeat bool) error {
+	repeat := "none"
+	if preserveRepeat && parent.RepeatRule != "" {
+		repeat = parent.RepeatRule
+	}
+	if parent.DueAt == nil && parent.RepeatRule == repeat && parent.RepeatNotifyMinutes == 0 && parent.SnoozedUntil == nil {
 		return nil
 	}
 	now := time.Now()
 	updates := map[string]interface{}{
-		"due_at": nil, "repeat_rule": "none", "repeat_notify_minutes": 0,
+		"due_at": nil, "repeat_rule": repeat, "repeat_notify_minutes": 0,
 		"snoozed_until": nil, "version": gorm.Expr("version + 1"), "updated_at": now,
 	}
 	if err := tx.Model(&Reminder{}).Where("id = ?", parent.ID).Updates(updates).Error; err != nil {
@@ -313,16 +321,177 @@ func clearWorkMainSchedule(tx *gorm.DB, parent *Reminder) error {
 		return err
 	}
 	parent.DueAt = nil
-	parent.RepeatRule = "none"
+	parent.RepeatRule = repeat
 	parent.RepeatNotifyMinutes = 0
 	parent.SnoozedUntil = nil
 	parent.Version++
 	return nil
 }
 
+// workAdvanceOccurrence 按重复周期把时间往后推 count 次。
+func workAdvanceOccurrence(t time.Time, rule string, count int) time.Time {
+	for i := 0; i < count; i++ {
+		t = nextOccurrence(t, rule)
+	}
+	return t
+}
+
+// workGroupAnchor 取整组循环的锚点：有主任务时间段就用时间段开始日期，
+// 否则用最早的那个子任务提醒时间。
+func workGroupAnchor(parent Reminder, children []Reminder) (time.Time, bool) {
+	if parent.StartAt != nil && parent.EndAt != nil {
+		return *parent.StartAt, true
+	}
+	var earliest *time.Time
+	for i := range children {
+		if children[i].DueAt == nil {
+			return time.Time{}, false
+		}
+		if earliest == nil || children[i].DueAt.Before(*earliest) {
+			earliest = children[i].DueAt
+		}
+	}
+	if earliest == nil {
+		return time.Time{}, false
+	}
+	return *earliest, true
+}
+
+// workGroupAdvanceCount 计算从锚点往后再走几个周期才会落到 now 之后。
+func workGroupAdvanceCount(anchor time.Time, rule string, now time.Time) (int, error) {
+	cur := anchor
+	for count := 1; count <= 10000; count++ {
+		cur = nextOccurrence(cur, rule)
+		if cur.After(now) {
+			return count, nil
+		}
+	}
+	return 0, errors.New("重复周期计算失败")
+}
+
+// rollWorkGroupCycle 在整组子任务全部完成时把整组滚动到下一轮：
+//   - 每个子任务写一条本轮完成记录，提醒时间按主任务周期顺延；
+//   - 子任务清空完成状态与进度（下一轮从 0 开始）；
+//   - 主任务时间段（如果设置了）按同一周期顺延，主任务自己不留提醒时间。
+//
+// 滚动后子任务不再单独滚动自己的周期；loadWorkWaiting 会按「整组是否
+// 等待下一轮」统一把它们显示成完成态，到下轮开始再一起恢复。
+func rollWorkGroupCycle(tx *gorm.DB, userID uint, parent *Reminder, children []Reminder, now time.Time) error {
+	rule := parent.RepeatRule
+	if rule == "" || rule == "none" {
+		return nil
+	}
+	for i := range children {
+		if children[i].DueAt == nil {
+			return errors.New("整组重复需要每个子任务都有提醒时间")
+		}
+	}
+	anchor, ok := workGroupAnchor(*parent, children)
+	if !ok {
+		return errors.New("整组重复需要每个子任务都有提醒时间")
+	}
+	count, err := workGroupAdvanceCount(anchor, rule, now)
+	if err != nil {
+		return err
+	}
+	hasRange := parent.StartAt != nil && parent.EndAt != nil
+	var newStart, newEnd *time.Time
+	if hasRange {
+		ns := workAdvanceOccurrence(*parent.StartAt, rule, count)
+		ne := workAdvanceOccurrence(*parent.EndAt, rule, count)
+		newStart, newEnd = &ns, &ne
+	}
+	for i := range children {
+		child := children[i]
+		oldDue := *child.DueAt
+		completedAt := now
+		if child.CompletedAt != nil {
+			completedAt = *child.CompletedAt
+		}
+		// 某些历史数据可能已经在自己的周期里写过同一次完成记录，避免重复写。
+		var history []Completion
+		if err := tx.Where("reminder_id = ?", child.ID).Find(&history).Error; err != nil {
+			return err
+		}
+		duplicate := false
+		for _, row := range history {
+			if row.ScheduledFor != nil && row.ScheduledFor.Equal(oldDue) {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			record := Completion{
+				ReminderID: child.ID, UserID: userID, ScheduledFor: &oldDue,
+				CompletedAt: completedAt, TitleSnapshot: child.Title, Note: child.CompletedNote,
+			}
+			if err := tx.Create(&record).Error; err != nil {
+				return err
+			}
+		}
+		newDue := workAdvanceOccurrence(oldDue, rule, count)
+		updates := map[string]interface{}{
+			"due_at": newDue, "completed_at": nil, "completed_note": "", "snoozed_until": nil,
+			"progress": 0, "version": gorm.Expr("version + 1"), "updated_at": now,
+		}
+		if err := tx.Model(&Reminder{}).Where("id = ?", child.ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		child.DueAt = &newDue
+		child.CompletedAt = nil
+		child.CompletedNote = ""
+		child.SnoozedUntil = nil
+		child.Progress = 0
+		child.Version++
+		child.UpdatedAt = now
+		if err := retireDueNotifications(tx, userID, child.ID, now); err != nil {
+			return err
+		}
+		channels, err := workChannelsOf(tx, userID, child.ID)
+		if err != nil {
+			return err
+		}
+		if err := rebuildJobs(tx, child, channels); err != nil {
+			return err
+		}
+	}
+	parentUpdates := map[string]interface{}{
+		"progress": 0, "completed_at": nil, "completed_note": "", "due_at": nil,
+		"repeat_notify_minutes": 0, "snoozed_until": nil,
+		"version": gorm.Expr("version + 1"), "updated_at": now,
+	}
+	if newStart != nil {
+		parentUpdates["start_at"] = newStart
+		parentUpdates["end_at"] = newEnd
+	}
+	if err := tx.Model(&Reminder{}).Where("id = ?", parent.ID).Updates(parentUpdates).Error; err != nil {
+		return err
+	}
+	parent.Progress = 0
+	parent.CompletedAt = nil
+	parent.CompletedNote = ""
+	parent.DueAt = nil
+	parent.RepeatNotifyMinutes = 0
+	parent.SnoozedUntil = nil
+	parent.Version++
+	parent.UpdatedAt = now
+	if newStart != nil {
+		parent.StartAt = newStart
+		parent.EndAt = newEnd
+	}
+	if err := tx.Model(&DeliveryJob{}).
+		Where("reminder_id = ? AND user_id = ? AND status IN ?", parent.ID, userID, []string{"pending", "retry"}).
+		Update("status", "cancelled").Error; err != nil {
+		return err
+	}
+	return retireDueNotifications(tx, userID, parent.ID, now)
+}
+
 // recomputeWorkParent 由子任务推导主任务的进度：平均子任务进度；全部子任务
 // 完成时主任务也记为完成，否则清掉完成状态。主任务没有子任务时不动它（它就是
 // 单主任务，进度与提醒时间归它自己）。
+//
+// 主任务带整组重复周期时，全部子任务完成一轮后不是结束，而是整组滚到下一轮。
 func recomputeWorkParent(tx *gorm.DB, userID, parentID uint) error {
 	var parent Reminder
 	err := tx.Where("id = ? AND user_id = ? AND kind = ? AND deleted_at IS NULL", parentID, userID, KindWork).
@@ -339,6 +508,18 @@ func recomputeWorkParent(tx *gorm.DB, userID, parentID uint) error {
 		return err
 	}
 	if len(children) == 0 {
+		// 最后一个子任务被删掉后，主任务回到单主任务模式；整组重复周期失去依据，
+		// 不能继续挂在一个没有提醒时间的主任务上。
+		if parent.DueAt == nil && parent.RepeatRule != "" && parent.RepeatRule != "none" {
+			now := time.Now()
+			if err := tx.Model(&Reminder{}).Where("id = ?", parent.ID).
+				Updates(map[string]interface{}{
+					"repeat_rule": "none", "repeat_notify_minutes": 0,
+					"version": gorm.Expr("version + 1"), "updated_at": now,
+				}).Error; err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	total := 0
@@ -352,6 +533,10 @@ func recomputeWorkParent(tx *gorm.DB, userID, parentID uint) error {
 	}
 	derived := total / len(children)
 	now := time.Now()
+	groupRepeat := parent.RepeatRule != "" && parent.RepeatRule != "none"
+	if allDone && groupRepeat {
+		return rollWorkGroupCycle(tx, userID, &parent, children, now)
+	}
 	updates := map[string]interface{}{}
 	if parent.Progress != derived {
 		updates["progress"] = derived
@@ -361,10 +546,13 @@ func recomputeWorkParent(tx *gorm.DB, userID, parentID uint) error {
 	} else if !allDone && parent.CompletedAt != nil {
 		updates["completed_at"] = nil
 	}
-	// 有子任务的主任务不应再有自己的提醒时间/周期（正常情况下创建子任务时已清）。
-	if parent.DueAt != nil || (parent.RepeatRule != "" && parent.RepeatRule != "none") || parent.RepeatNotifyMinutes != 0 {
+	// 有子任务的主任务不再自己提醒；整组重复周期要保留，提醒时间/间隔仍要清掉。
+	if parent.DueAt != nil || parent.RepeatNotifyMinutes != 0 || parent.SnoozedUntil != nil ||
+		(!groupRepeat && parent.RepeatRule != "" && parent.RepeatRule != "none") {
 		updates["due_at"] = nil
-		updates["repeat_rule"] = "none"
+		if !groupRepeat {
+			updates["repeat_rule"] = "none"
+		}
 		updates["repeat_notify_minutes"] = 0
 		updates["snoozed_until"] = nil
 		if err := tx.Model(&DeliveryJob{}).
@@ -414,10 +602,21 @@ func createWorkTask(db *gorm.DB, userID uint, in workTaskInput) (WorkTaskDTO, er
 			return err
 		}
 		var parent Reminder
+		parentHadChildren := false
 		if in.ParentID > 0 {
 			parent, err = loadWorkParent(tx, userID, in.ParentID)
 			if err != nil {
 				return err
+			}
+			var existingChildren int64
+			if err := tx.Model(&Reminder{}).
+				Where("user_id = ? AND kind = ? AND parent_id = ? AND deleted_at IS NULL", userID, KindWork, in.ParentID).
+				Count(&existingChildren).Error; err != nil {
+				return err
+			}
+			parentHadChildren = existingChildren > 0
+			if parentHadChildren && parent.RepeatRule != "" && parent.RepeatRule != "none" && in.DueAt == nil {
+				return errors.New("主任务已开启整组重复，子任务必须设置提醒时间")
 			}
 			if err := validateWorkChildDue(parent, in.DueAt); err != nil {
 				return err
@@ -452,7 +651,7 @@ func createWorkTask(db *gorm.DB, userID uint, in workTaskInput) (WorkTaskDTO, er
 		}
 		newID = row.ID
 		if in.ParentID > 0 {
-			if err := clearWorkMainSchedule(tx, &parent); err != nil {
+			if err := clearWorkMainSchedule(tx, &parent, parentHadChildren); err != nil {
 				return err
 			}
 			if err := recomputeWorkParent(tx, userID, parent.ID); err != nil {
@@ -513,6 +712,9 @@ func updateWorkTask(db *gorm.DB, userID, id uint, in workTaskInput) (WorkTaskDTO
 			if err != nil {
 				return err
 			}
+			if parent.RepeatRule != "" && parent.RepeatRule != "none" && in.DueAt == nil {
+				return errors.New("主任务已开启整组重复，子任务必须设置提醒时间")
+			}
 			if err := normalizeWorkSchedule(&in); err != nil {
 				return err
 			}
@@ -526,8 +728,27 @@ func updateWorkTask(db *gorm.DB, userID, id uint, in workTaskInput) (WorkTaskDTO
 			existing.SnoozedUntil = nil
 		}
 		if existing.ParentID == 0 && hasChildren {
+			rule := in.RepeatRule
+			if rule == "" {
+				rule = "none"
+			}
+			if !repeatRules[rule] {
+				return errors.New("重复周期无效")
+			}
+			if rule != "none" {
+				var children []Reminder
+				if err := tx.Where("user_id = ? AND kind = ? AND parent_id = ? AND deleted_at IS NULL", userID, KindWork, existing.ID).
+					Find(&children).Error; err != nil {
+					return err
+				}
+				for _, child := range children {
+					if child.DueAt == nil {
+						return errors.New("整组重复需要每个子任务都有提醒时间")
+					}
+				}
+			}
 			existing.DueAt = nil
-			existing.RepeatRule = "none"
+			existing.RepeatRule = rule
 			existing.RepeatNotifyMinutes = 0
 			existing.Calendar = "solar"
 			existing.SnoozedUntil = nil
@@ -554,6 +775,9 @@ func updateWorkTask(db *gorm.DB, userID, id uint, in workTaskInput) (WorkTaskDTO
 		}
 		if existing.ParentID > 0 {
 			return recomputeWorkParent(tx, userID, existing.ParentID)
+		}
+		if hasChildren {
+			return recomputeWorkParent(tx, userID, existing.ID)
 		}
 		return nil
 	})
@@ -588,9 +812,25 @@ func setWorkTaskProgress(db *gorm.DB, userID, id uint, progress int) (WorkTaskDT
 			return WorkTaskDTO{}, errors.New("主任务有子任务时，进度由子任务自动计算")
 		}
 	}
+	groupRepeating := false
+	if existing.ParentID > 0 {
+		parent, err := loadWorkParent(db, userID, existing.ParentID)
+		if err != nil {
+			return WorkTaskDTO{}, err
+		}
+		groupRepeating = parent.RepeatRule != "" && parent.RepeatRule != "none"
+	}
 	if progress >= maxWorkProgress {
 		if existing.CompletedAt == nil {
-			item, err := completeReminderWithNote(db, userID, id, "")
+			var item ReminderDTO
+			var err error
+			if groupRepeating {
+				// 整组重复时子任务只记「本次完成」，由主任务统一滚到下一轮；
+				// 子任务自己的重复周期不生效，避免一轮还没完就各自滚走。
+				item, err = completeReminderWithNoteAt(db, userID, id, "", time.Now(), true)
+			} else {
+				item, err = completeReminderWithNote(db, userID, id, "")
+			}
 			if err != nil {
 				return WorkTaskDTO{}, err
 			}
@@ -598,7 +838,7 @@ func setWorkTaskProgress(db *gorm.DB, userID, id uint, progress int) (WorkTaskDT
 		}
 		// 重复任务完成一次后会滚到下一次，新的一次从 0 开始；一次性任务记为 100。
 		next := maxWorkProgress
-		if existing.RepeatRule != "" && existing.RepeatRule != "none" && existing.DueAt != nil {
+		if !groupRepeating && existing.RepeatRule != "" && existing.RepeatRule != "none" && existing.DueAt != nil {
 			next = 0
 		}
 		if existing.Progress != next {
@@ -675,14 +915,29 @@ func loadWorkWaiting(db *gorm.DB, rows []Reminder, now time.Time) (map[uint]bool
 	if len(rows) == 0 {
 		return waiting, nil
 	}
-	ids := make([]uint, 0, len(rows))
+	parentRepeat := map[uint]bool{}
 	for _, row := range rows {
-		if row.RepeatRule != "" && row.RepeatRule != "none" && row.DueAt != nil {
-			ids = append(ids, row.ID)
+		if row.ParentID == 0 && row.RepeatRule != "" && row.RepeatRule != "none" {
+			parentRepeat[row.ID] = true
 		}
 	}
-	if len(ids) == 0 {
+	groupChildren := map[uint][]Reminder{}
+	candidates := map[uint]bool{}
+	for _, row := range rows {
+		if row.DueAt != nil && row.RepeatRule != "" && row.RepeatRule != "none" {
+			candidates[row.ID] = true
+		}
+		if row.ParentID > 0 && parentRepeat[row.ParentID] {
+			groupChildren[row.ParentID] = append(groupChildren[row.ParentID], row)
+			candidates[row.ID] = true
+		}
+	}
+	if len(candidates) == 0 {
 		return waiting, nil
+	}
+	ids := make([]uint, 0, len(candidates))
+	for id := range candidates {
+		ids = append(ids, id)
 	}
 	var completions []Completion
 	if err := db.Where("reminder_id IN ?", ids).Order("completed_at DESC, id DESC").Find(&completions).Error; err != nil {
@@ -705,6 +960,35 @@ func loadWorkWaiting(db *gorm.DB, rows []Reminder, now time.Time) (map[uint]bool
 		}
 		if completion.ScheduledFor.Before(*row.DueAt) && row.DueAt.After(now) {
 			waiting[row.ID] = true
+		}
+	}
+	// 主任务开了整组重复时，一轮全部完成后的等待是「整组」的：以最早的那个
+	// 子任务提醒时间为下一轮开始，所有子任务一起显示完成态；到点后一起恢复。
+	// 这样不会出现主任务已经进入下一轮、部分子任务还停在等待态的情况。
+	for _, children := range groupChildren {
+		groupWaiting := len(children) > 0
+		var earliest *time.Time
+		for _, child := range children {
+			if child.DueAt == nil || child.CompletedAt != nil {
+				groupWaiting = false
+				break
+			}
+			completion, ok := latest[child.ID]
+			if !ok || completion.ScheduledFor == nil || !completion.ScheduledFor.Before(*child.DueAt) {
+				groupWaiting = false
+				break
+			}
+			if earliest == nil || child.DueAt.Before(*earliest) {
+				earliest = child.DueAt
+			}
+		}
+		if groupWaiting && earliest != nil && earliest.After(now) {
+			groupWaiting = true
+		} else {
+			groupWaiting = false
+		}
+		for _, child := range children {
+			waiting[child.ID] = groupWaiting
 		}
 	}
 	return waiting, nil
@@ -815,8 +1099,25 @@ func getWorkTaskDTO(db *gorm.DB, userID, id uint) (WorkTaskDTO, error) {
 		}
 	}
 	rows := make([]Reminder, 0, len(children)+1)
-	rows = append(rows, row)
-	rows = append(rows, children...)
+	if row.ParentID == 0 {
+		rows = append(rows, row)
+		rows = append(rows, children...)
+	} else {
+		// 子任务单独取 DTO 时也要带上父任务和同组兄弟：整组重复的等待状态
+		// 需要按整组计算，只拿这一条子任务判断不出来。
+		var parentRow Reminder
+		if err := db.Where("id = ? AND user_id = ? AND kind = ? AND deleted_at IS NULL", row.ParentID, userID, KindWork).
+			First(&parentRow).Error; err != nil {
+			return WorkTaskDTO{}, err
+		}
+		var siblings []Reminder
+		if err := db.Where("user_id = ? AND kind = ? AND parent_id = ? AND deleted_at IS NULL", userID, KindWork, row.ParentID).
+			Order("position ASC, id ASC").Find(&siblings).Error; err != nil {
+			return WorkTaskDTO{}, err
+		}
+		rows = append(rows, parentRow)
+		rows = append(rows, siblings...)
+	}
 	waiting, err := loadWorkWaiting(db, rows, time.Now())
 	if err != nil {
 		return WorkTaskDTO{}, err

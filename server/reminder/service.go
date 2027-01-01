@@ -1013,14 +1013,14 @@ func deleteReminder(db *gorm.DB, userID, reminderID uint) error {
 // 信用卡还款需要和账单 paid_at 同一个时刻，走 completeReminderAt；
 // 用户从界面上勾任务时走 completeReminderWithNote（见 handleCompleteReminder）。
 func completeReminder(db *gorm.DB, userID, reminderID uint) (ReminderDTO, error) {
-	return completeReminderWithNoteAt(db, userID, reminderID, "", time.Now())
+	return completeReminderWithNoteAt(db, userID, reminderID, "", time.Now(), false)
 }
 
 // completeReminderAt 和 completeReminder 一样，但使用调用方给的时间。
 // 信用卡还款要用账单的 paid_at 作为完成时间：两者必须同一个时刻，既方便核对，
 // 也让测试不依赖机器当前日期（还款周期按传入时间往后滚）。
 func completeReminderAt(db *gorm.DB, userID, reminderID uint, now time.Time) (ReminderDTO, error) {
-	return completeReminderWithNoteAt(db, userID, reminderID, "", now)
+	return completeReminderWithNoteAt(db, userID, reminderID, "", now, false)
 }
 
 // completionNoteMaxRunes 限制完成备注的长度：与列宽（varchar 500）对齐，
@@ -1045,10 +1045,13 @@ func normalizeCompletionNote(note string) string {
 //   - 循环任务：写进这一次的 completions 行（Note），下次完成是另一行，不会互相污染；
 //   - 一次性任务：写进 reminders.completed_note，撤销完成时一起清掉。
 func completeReminderWithNote(db *gorm.DB, userID, reminderID uint, note string) (ReminderDTO, error) {
-	return completeReminderWithNoteAt(db, userID, reminderID, note, time.Now())
+	return completeReminderWithNoteAt(db, userID, reminderID, note, time.Now(), false)
 }
 
-func completeReminderWithNoteAt(db *gorm.DB, userID, reminderID uint, note string, now time.Time) (ReminderDTO, error) {
+// completeReminderWithNoteAt 是完成提醒的底层入口。ignoreRepeat 为 true 时，
+// 即使这条提醒本身带重复周期，也只记「本次完成」而不滚动 —— 工作提醒里
+// 主任务已设整组重复时，子任务按整组周期走，不允许各自滚动。
+func completeReminderWithNoteAt(db *gorm.DB, userID, reminderID uint, note string, now time.Time, ignoreRepeat bool) (ReminderDTO, error) {
 	note = normalizeCompletionNote(note)
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var item Reminder
@@ -1061,7 +1064,7 @@ func completeReminderWithNoteAt(db *gorm.DB, userID, reminderID uint, note strin
 			// that still shows the checkbox cannot break the save.
 			return nil
 		}
-		if item.RepeatRule != "" && item.RepeatRule != "none" && item.DueAt != nil {
+		if !ignoreRepeat && item.RepeatRule != "" && item.RepeatRule != "none" && item.DueAt != nil {
 			history := Completion{ReminderID: item.ID, UserID: userID, ScheduledFor: item.DueAt, CompletedAt: now, TitleSnapshot: item.Title, Note: note}
 			if err := tx.Create(&history).Error; err != nil {
 				return err

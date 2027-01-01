@@ -159,6 +159,7 @@
               @click="openEdit(task)"
             >{{ formatDateRange(task.start_at, task.end_at) }}</button>
             <span v-else class="text-[11px] text-muted-foreground" data-work-range-empty>未设置（子任务时间不受限制）</span>
+            <span v-if="task.repeat_rule !== 'none'" class="work-chip" data-work-main-repeat>{{ repeatLabel(task.repeat_rule) }}</span>
             <button type="button" class="work-action ml-auto" data-work-range-edit @click="openEdit(task)">修改时间</button>
           </div>
 
@@ -199,7 +200,9 @@
             </div>
           </div>
           <p v-else v-show="isExpanded(task.id)" class="mx-3 mb-3 text-[11px] leading-4 text-muted-foreground sm:mx-4 sm:mb-4" data-work-main-hint>
-            主任务下已有 {{ task.children.length }} 个子任务，提醒时间与重复周期由各子任务单独设置；主任务进度自动计算。
+            主任务下已有 {{ task.children.length }} 个子任务，提醒时间由各子任务单独设置；主任务进度自动计算。
+            <template v-if="task.repeat_rule !== 'none'">整组按「{{ repeatLabel(task.repeat_rule) }}」循环，子任务单独重复不生效。</template>
+            <template v-else>子任务可各自设置重复周期。</template>
           </p>
 
           <!-- 子任务：像图样一样缩进挂在主任务下，每一行自己设提醒时间、进度、重复周期 -->
@@ -272,7 +275,7 @@
                   <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(child), 'work-chip-ended': child.effective_completed }" data-work-due @click="openEdit(child)">
                     {{ formatDue(child.due_at) }}
                   </button>
-                  <span v-if="child.repeat_rule !== 'none'" class="work-chip" data-work-repeat>{{ repeatLabel(child.repeat_rule) }}</span>
+                  <span v-if="task.repeat_rule === 'none' && child.repeat_rule !== 'none'" class="work-chip" data-work-repeat>{{ repeatLabel(child.repeat_rule) }}</span>
                   <span v-if="child.repeat_notify_minutes > 0" class="work-chip" data-work-repeat-notify>{{ notifyIntervalLabel(child.repeat_notify_minutes) }}</span>
                   <span v-if="child.waiting_next_cycle" class="work-chip work-chip-ended" data-work-waiting-label>等待下次循环</span>
                   <button type="button" class="work-pct" :class="{ 'work-pct-ended': child.effective_completed }" data-work-progress @click="openEdit(child)">{{ child.effective_progress }}%</button>
@@ -322,7 +325,7 @@
             class="rounded-xl border border-border/60 bg-muted/50 px-3 py-2.5 text-[11px] leading-5 text-muted-foreground"
             data-work-children-hint
           >
-            主任务下已有子任务，提醒时间、重复周期与完成进度由各子任务单独设置；主任务进度自动按子任务计算。
+            主任务下已有子任务，提醒时间与完成进度由各子任务单独设置；主任务可设置整组重复周期，进度自动按子任务计算。
           </div>
           <div class="rounded-xl border border-border/60 bg-muted/50 px-3 py-2.5" data-work-main-range-form>
             <span class="work-field-label">主任务时间段</span>
@@ -348,8 +351,26 @@
                 />
               </label>
             </div>
+            <label class="mt-2 block">
+              <span class="work-field-label">重复周期</span>
+              <select
+                v-model="form.repeat_rule"
+                class="input-field mt-1.5"
+                data-work-main-repeat-input
+              >
+                <option value="none">不重复</option>
+                <option value="daily">每天</option>
+                <option value="weekly">每周</option>
+                <option value="monthly">每月</option>
+                <option value="yearly">每年</option>
+              </select>
+            </label>
             <p class="mt-1.5 text-[10px] leading-4 text-muted-foreground">
               子任务的提醒时间只能在主任务时间段内选择；不设置时子任务时间不受限制。时间段留空即取消限制。
+            </p>
+            <p class="mt-1.5 text-[10px] leading-4 text-muted-foreground">
+              整组任务按此周期循环：全部子任务完成一轮后，下一轮自动顺延提醒时间。
+              <template v-if="formChildrenMissingDue">有子任务未设置提醒时间，开启整组重复前请先给每个子任务设好时间。</template>
             </p>
           </div>
         </template>
@@ -376,7 +397,14 @@
                 data-work-parent-range-hint
               >主任务时间段：{{ formatDateRange(formParentRangeStart, formParentRangeEnd) }}；子任务提醒时间只能在此范围内选择，未填时默认当前时间。</p>
             </div>
-            <label class="block">
+            <div
+              v-if="form.parentId > 0 && formParentRepeat !== 'none'"
+              class="rounded-xl border border-border/60 bg-muted/50 px-3 py-2 text-[11px] leading-5 text-muted-foreground sm:col-span-2"
+              data-work-parent-repeat-hint
+            >
+              主任务已设置整组重复（{{ repeatLabel(formParentRepeat) }}）；子任务按整组周期循环，子任务单独的重复周期暂不生效，重复提醒间隔仍可单独设置。
+            </div>
+            <label v-if="!(form.parentId > 0 && formParentRepeat !== 'none')" class="block">
               <span class="work-field-label">重复周期</span>
               <select
                 v-model="form.repeat_rule"
@@ -600,6 +628,10 @@ const formKind = ref<'main' | 'sub' | 'edit'>('main')
 // 子任务表单里所属主任务的时间段（ISO），用于限制 dueLocal 的可选范围。
 const formParentRangeStart = ref('')
 const formParentRangeEnd = ref('')
+// 子任务所属主任务的整组重复周期；有值时子任务表单隐藏自己的重复设置。
+const formParentRepeat = ref('none')
+// 有子任务没设提醒时间时，整组重复不能保存（主任务时间段仍可先保存）。
+const formChildrenMissingDue = ref(false)
 
 const formTitle = computed(() => {
   if (form.id) return form.parentId === 0 ? '编辑主任务' : '编辑子任务'
@@ -934,13 +966,18 @@ async function pasteWorkTask(target: WorkTask, kind: 'main' | 'sub') {
   errorMsg.value = ''
   try {
     if (clip.kind === 'main') {
+      const newTitle = copiedTitle(clip.title)
+      // 整组重复的主任务在「主任务还没有子任务」时不能先写重复周期（周期要有
+      // 时间依据，主任务自己的提醒时间又会被子任务清掉）。先建主任务和子任务，
+      // 全部挂好后再把整组重复周期补回主任务。
+      const groupRepeat = clip.children.length > 0 && clip.repeat_rule !== 'none'
       const res = await createWorkTask({
-        title: copiedTitle(clip.title),
+        title: newTitle,
         notes: clip.notes,
         due_at: clip.due_at,
         start_at: clip.start_at,
         end_at: clip.end_at,
-        repeat_rule: clip.repeat_rule,
+        repeat_rule: groupRepeat ? 'none' : clip.repeat_rule,
         repeat_notify_minutes: clip.repeat_notify_minutes,
         parent_id: 0,
         progress: 0,
@@ -957,6 +994,15 @@ async function pasteWorkTask(target: WorkTask, kind: 'main' | 'sub') {
             repeat_notify_minutes: child.repeat_notify_minutes,
             parent_id: created.id,
             progress: 0,
+          })
+        }
+        if (groupRepeat) {
+          await updateWorkTask(created.id, {
+            title: newTitle,
+            notes: clip.notes,
+            start_at: clip.start_at,
+            end_at: clip.end_at,
+            repeat_rule: clip.repeat_rule,
           })
         }
       } catch (childErr) {
@@ -1060,6 +1106,8 @@ function resetForm() {
   formNextCycleAt.value = ''
   formParentRangeStart.value = ''
   formParentRangeEnd.value = ''
+  formParentRepeat.value = 'none'
+  formChildrenMissingDue.value = false
 }
 
 function openCreateMain() {
@@ -1072,6 +1120,7 @@ function openCreateSub(parent: WorkTask) {
   resetForm()
   formKind.value = 'sub'
   form.parentId = parent.id
+  formParentRepeat.value = parent.repeat_rule || 'none'
   if (parent.start_at && parent.end_at) {
     formParentRangeStart.value = parent.start_at
     formParentRangeEnd.value = parent.end_at
@@ -1095,6 +1144,7 @@ function openEdit(task: WorkTask) {
   form.originalProgress = task.effective_progress
   form.version = task.version
   formHasChildren.value = task.parent_id === 0 && task.children.length > 0
+  formChildrenMissingDue.value = formHasChildren.value && task.children.some((child) => !child.due_at)
   formWaiting.value = task.waiting_next_cycle
   formNextCycleAt.value = task.next_cycle_at || ''
   if (task.parent_id === 0) {
@@ -1102,6 +1152,7 @@ function openEdit(task: WorkTask) {
     form.rangeEnd = toDateInput(task.end_at)
   } else {
     const parent = findTask(task.parent_id)
+    formParentRepeat.value = parent?.repeat_rule || 'none'
     if (parent?.start_at && parent.end_at) {
       formParentRangeStart.value = parent.start_at
       formParentRangeEnd.value = parent.end_at
@@ -1265,7 +1316,12 @@ async function saveForm() {
   formError.value = ''
   try {
     const isMain = form.parentId === 0
+    const isGroup = isMain && formHasChildren.value
     const hasDue = !!form.dueLocal && !formHasChildren.value
+    if (isGroup && form.repeat_rule !== 'none' && formChildrenMissingDue.value) {
+      formError.value = '请先给所有子任务设置提醒时间，再开启整组重复'
+      return
+    }
     // 主任务时间段：开始/结束日期要么都填，要么都空；按本地 00:00 / 23:59:59 发。
     if (isMain && (!!form.rangeStart !== !!form.rangeEnd)) {
       formError.value = '请同时填写主任务时间段的开始和结束日期'
@@ -1298,8 +1354,8 @@ async function saveForm() {
       due_at: hasDue ? new Date(form.dueLocal).toISOString() : null,
       start_at: isMain ? startAt : null,
       end_at: isMain ? endAt : null,
-      repeat_rule: hasDue ? form.repeat_rule : 'none',
-      repeat_notify_minutes: hasDue ? form.repeat_notify_minutes : 0,
+      repeat_rule: isGroup ? (form.repeat_rule || 'none') : (hasDue ? form.repeat_rule : 'none'),
+      repeat_notify_minutes: isGroup ? 0 : (hasDue ? form.repeat_notify_minutes : 0),
       version: form.version,
     }
     if (form.id) {
@@ -1333,7 +1389,12 @@ async function toggleDone(task: WorkTask) {
     await setWorkTaskProgress(task.id, completing ? 100 : 0)
     await loadTasks(true)
     const next = findTask(task.id)
-    if (completing && task.repeat_rule && task.repeat_rule !== 'none') {
+    const parent = task.parent_id > 0 ? findTask(task.parent_id) : null
+    if (completing && parent && parent.repeat_rule !== 'none') {
+      notice.value = parent.waiting_next_cycle && parent.next_cycle_at
+        ? `已完成本次，整组等待下次循环：${formatDue(parent.next_cycle_at)}`
+        : '已标记完成'
+    } else if (completing && task.repeat_rule && task.repeat_rule !== 'none') {
       notice.value = next ? `已完成本次，下一次提醒：${formatDue(next.due_at)}` : '已完成本次'
     } else {
       notice.value = completing ? '已标记完成' : '已恢复为未完成'
@@ -1371,7 +1432,7 @@ async function confirmDelete() {
 
 // 清除提醒时间时，重复周期/重复提醒间隔一起清掉（没有提醒时间的周期没有意义）。
 watch(() => form.dueLocal, (value) => {
-  if (!value) {
+  if (!value && !formHasChildren.value && !(form.parentId > 0 && formParentRepeat.value !== 'none')) {
     form.repeat_rule = 'none'
     form.repeat_notify_minutes = 0
   }

@@ -545,3 +545,405 @@ func TestListIconsMatchGeneralLibraryAndSystemListConfigs(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkGroupRepeatRollsRangeAndChildren(t *testing.T) {
+	cleanup := testDB(t)
+	defer cleanup()
+
+	const userID = 57
+	loc := shanghai()
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	rangeStart := today.AddDate(0, 0, -1)
+	rangeEnd := today.AddDate(0, 0, 1)
+	main, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "每周巡检", StartAt: &rangeStart, EndAt: &rangeEnd,
+	})
+	if err != nil {
+		t.Fatalf("create main: %v", err)
+	}
+	before, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.StartAt == nil || before.EndAt == nil {
+		t.Fatalf("主任务时间段未保存: %+v", before)
+	}
+	due1 := now.Add(time.Hour).Truncate(time.Second)
+	due2 := now.Add(2 * time.Hour).Truncate(time.Second)
+	child1, err := createWorkTask(appDB, userID, workTaskInput{Title: "子任务一", ParentID: main.ID, DueAt: &due1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child2, err := createWorkTask(appDB, userID, workTaskInput{Title: "子任务二", ParentID: main.ID, DueAt: &due2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := updateWorkTask(appDB, userID, main.ID, workTaskInput{
+		Title: "每周巡检", StartAt: &rangeStart, EndAt: &rangeEnd, RepeatRule: "weekly",
+	}); err != nil {
+		t.Fatalf("set group repeat: %v", err)
+	}
+
+	if _, err := setWorkTaskProgress(appDB, userID, child1.ID, 100); err != nil {
+		t.Fatalf("complete child1: %v", err)
+	}
+	mid, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mid.EffectiveCompleted || mid.WaitingNextCycle {
+		t.Fatalf("一轮还没全部完成时主任务不应结束: %+v", mid)
+	}
+	first, err := getWorkTaskDTO(appDB, userID, child1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.CompletedAt == nil || first.DueAt == nil || !first.DueAt.Equal(due1) {
+		t.Fatalf("整组重复对子任务应只记完成、不单独滚周期: %+v", first)
+	}
+
+	if _, err := setWorkTaskProgress(appDB, userID, child2.ID, 100); err != nil {
+		t.Fatalf("complete child2: %v", err)
+	}
+	parent, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStart := workAdvanceOccurrence(*before.StartAt, "weekly", 1)
+	wantEnd := workAdvanceOccurrence(*before.EndAt, "weekly", 1)
+	if parent.StartAt == nil || !parent.StartAt.Equal(wantStart) || parent.EndAt == nil || !parent.EndAt.Equal(wantEnd) {
+		t.Fatalf("主任务时间段应顺延一周: got %v - %v, want %v - %v", parent.StartAt, parent.EndAt, wantStart, wantEnd)
+	}
+	wantNext := due1.AddDate(0, 0, 7)
+	if !parent.EffectiveCompleted || !parent.WaitingNextCycle || parent.EffectiveProgress != 100 {
+		t.Fatalf("整组完成后主任务应等待下一轮: %+v", parent)
+	}
+	if parent.NextCycleAt == nil || !parent.NextCycleAt.Equal(wantNext) {
+		t.Fatalf("主任务下一次循环时间 = %v, want %v", parent.NextCycleAt, wantNext)
+	}
+	_, stats, err := listWorkTasks(appDB, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Completed != 3 {
+		t.Fatalf("主任务和两个子任务都应算完成，stats=%+v", stats)
+	}
+	for _, item := range []struct {
+		id  uint
+		old time.Time
+	}{{child1.ID, due1}, {child2.ID, due2}} {
+		dto, err := getWorkTaskDTO(appDB, userID, item.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := item.old.AddDate(0, 0, 7)
+		if dto.DueAt == nil || !dto.DueAt.Equal(want) || !dto.WaitingNextCycle || dto.CompletedAt != nil || dto.Progress != 0 {
+			t.Fatalf("子任务应顺延并等待下一轮: %+v wantDue=%v", dto, want)
+		}
+		var completions []Completion
+		if err := appDB.Where("reminder_id = ? AND user_id = ?", item.id, userID).Find(&completions).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(completions) != 1 || completions[0].ScheduledFor == nil || !completions[0].ScheduledFor.Equal(item.old) {
+			t.Fatalf("应写一条本轮完成记录: %+v", completions)
+		}
+	}
+
+	// 到达下一轮开始：最早的那个子任务时间到点后，整组一起恢复活动。
+	past := time.Now().Add(-time.Minute)
+	if err := appDB.Model(&Reminder{}).Where("id IN ?", []uint{child1.ID, child2.ID}).Update("due_at", past).Error; err != nil {
+		t.Fatal(err)
+	}
+	active, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active.EffectiveCompleted || active.WaitingNextCycle {
+		t.Fatalf("到下一轮开始后主任务应恢复活动: %+v", active)
+	}
+}
+
+func TestWorkGroupRepeatEnablesAndRollsCompletedGroup(t *testing.T) {
+	cleanup := testDB(t)
+	defer cleanup()
+
+	const userID = 58
+	loc := shanghai()
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	rangeStart := today.AddDate(0, 0, -1)
+	rangeEnd := today.AddDate(0, 0, 1)
+	main, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "完成后补设重复", StartAt: &rangeStart, EndAt: &rangeEnd,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	due1 := now.Add(time.Hour).Truncate(time.Second)
+	due2 := now.Add(2 * time.Hour).Truncate(time.Second)
+	child1, err := createWorkTask(appDB, userID, workTaskInput{Title: "子任务一", ParentID: main.ID, DueAt: &due1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child2, err := createWorkTask(appDB, userID, workTaskInput{Title: "子任务二", ParentID: main.ID, DueAt: &due2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, child := range []WorkTaskDTO{child1, child2} {
+		if _, err := setWorkTaskProgress(appDB, userID, child.ID, 100); err != nil {
+			t.Fatalf("complete child: %v", err)
+		}
+	}
+	completed, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !completed.EffectiveCompleted || completed.WaitingNextCycle {
+		t.Fatalf("未设整组重复时应普通结束: %+v", completed)
+	}
+	if completed.StartAt == nil || completed.EndAt == nil {
+		t.Fatalf("主任务时间段丢失: %+v", completed)
+	}
+	oldStart, oldEnd := *completed.StartAt, *completed.EndAt
+	if _, err := updateWorkTask(appDB, userID, main.ID, workTaskInput{
+		Title: "完成后补设重复", StartAt: &rangeStart, EndAt: &rangeEnd, RepeatRule: "weekly",
+	}); err != nil {
+		t.Fatalf("enable group repeat on completed group: %v", err)
+	}
+	rolled, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStart := workAdvanceOccurrence(oldStart, "weekly", 1)
+	wantEnd := workAdvanceOccurrence(oldEnd, "weekly", 1)
+	wantNext := due1.AddDate(0, 0, 7)
+	if rolled.StartAt == nil || !rolled.StartAt.Equal(wantStart) || rolled.EndAt == nil || !rolled.EndAt.Equal(wantEnd) {
+		t.Fatalf("补设重复后整组应立刻顺延: got %v - %v, want %v - %v", rolled.StartAt, rolled.EndAt, wantStart, wantEnd)
+	}
+	if !rolled.WaitingNextCycle || rolled.NextCycleAt == nil || !rolled.NextCycleAt.Equal(wantNext) {
+		t.Fatalf("已完成整组补设重复后应等待下一轮: %+v", rolled)
+	}
+	for _, id := range []uint{child1.ID, child2.ID} {
+		var count int64
+		if err := appDB.Model(&Completion{}).Where("reminder_id = ? AND user_id = ?", id, userID).Count(&count).Error; err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("子任务 %d 应补一条本轮完成记录，实际 %d", id, count)
+		}
+	}
+}
+
+func TestWorkGroupRepeatIgnoresChildOwnRepeatAndValidates(t *testing.T) {
+	cleanup := testDB(t)
+	defer cleanup()
+
+	const userID = 59
+	now := time.Now()
+	due1 := now.Add(time.Hour).Truncate(time.Second)
+	due2 := now.Add(2 * time.Hour).Truncate(time.Second)
+	main, err := createWorkTask(appDB, userID, workTaskInput{Title: "无时间段整组重复"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child1, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "日报子任务", ParentID: main.ID, DueAt: &due1, RepeatRule: "daily",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child2, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "普通子任务", ParentID: main.ID, DueAt: &due2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := updateWorkTask(appDB, userID, main.ID, workTaskInput{
+		Title: "无时间段整组重复", RepeatRule: "weekly",
+	}); err != nil {
+		t.Fatalf("enable group repeat without range: %v", err)
+	}
+	if _, err := setWorkTaskProgress(appDB, userID, child1.ID, 100); err != nil {
+		t.Fatalf("complete child1: %v", err)
+	}
+	afterOne, err := getWorkTaskDTO(appDB, userID, child1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterOne.CompletedAt == nil || afterOne.DueAt == nil || !afterOne.DueAt.Equal(due1) || afterOne.RepeatRule != "daily" {
+		t.Fatalf("整组重复期间子任务自己的重复周期不应生效: %+v", afterOne)
+	}
+	mid, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mid.EffectiveCompleted || mid.WaitingNextCycle {
+		t.Fatalf("子任务未全部完成时整组不应结束: %+v", mid)
+	}
+	if _, err := createWorkTask(appDB, userID, workTaskInput{Title: "没设时间的新子任务", ParentID: main.ID}); err == nil {
+		t.Fatal("整组重复时新增没有提醒时间的子任务应拒绝")
+	}
+	if _, err := updateWorkTask(appDB, userID, child2.ID, workTaskInput{
+		Title: child2.Title, DueAt: nil, RepeatRule: "none",
+	}); err == nil {
+		t.Fatal("整组重复时把子任务提醒时间清空应拒绝")
+	}
+	if _, err := setWorkTaskProgress(appDB, userID, child2.ID, 100); err != nil {
+		t.Fatalf("complete child2: %v", err)
+	}
+	parent, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !parent.WaitingNextCycle || parent.StartAt != nil || parent.EndAt != nil {
+		t.Fatalf("无时间段时应按最早子任务周期滚动并等待: %+v", parent)
+	}
+	for _, item := range []struct {
+		id  uint
+		old time.Time
+	}{{child1.ID, due1}, {child2.ID, due2}} {
+		dto, err := getWorkTaskDTO(appDB, userID, item.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := item.old.AddDate(0, 0, 7)
+		if dto.DueAt == nil || !dto.DueAt.Equal(want) || !dto.WaitingNextCycle {
+			t.Fatalf("子任务应按整组周期顺延: %+v wantDue=%v", dto, want)
+		}
+	}
+}
+
+func TestWorkGroupRepeatRequiresChildTimes(t *testing.T) {
+	cleanup := testDB(t)
+	defer cleanup()
+
+	const userID = 60
+	loc := shanghai()
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	rangeStart := today.AddDate(0, 0, -1)
+	rangeEnd := today.AddDate(0, 0, 1)
+	main, err := createWorkTask(appDB, userID, workTaskInput{
+		Title: "缺时间的整组", StartAt: &rangeStart, EndAt: &rangeEnd,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	due1 := now.Add(time.Hour).Truncate(time.Second)
+	due2 := now.Add(90 * time.Minute).Truncate(time.Second)
+	child1, err := createWorkTask(appDB, userID, workTaskInput{Title: "有时间的子任务", ParentID: main.ID, DueAt: &due1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child2, err := createWorkTask(appDB, userID, workTaskInput{Title: "还没时间的子任务", ParentID: main.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := updateWorkTask(appDB, userID, main.ID, workTaskInput{
+		Title: "缺时间的整组", StartAt: &rangeStart, EndAt: &rangeEnd, RepeatRule: "weekly",
+	}); err == nil {
+		t.Fatal("有子任务没设提醒时间时开启整组重复应拒绝")
+	}
+	check, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if check.RepeatRule != "none" {
+		t.Fatalf("被拒绝后主任务不应留下重复周期: %+v", check)
+	}
+	if _, err := updateWorkTask(appDB, userID, child2.ID, workTaskInput{
+		Title: child2.Title, DueAt: &due2, RepeatRule: "none",
+	}); err != nil {
+		t.Fatalf("给子任务补时间: %v", err)
+	}
+	if _, err := updateWorkTask(appDB, userID, main.ID, workTaskInput{
+		Title: "缺时间的整组", StartAt: &rangeStart, EndAt: &rangeEnd, RepeatRule: "weekly",
+	}); err != nil {
+		t.Fatalf("全部子任务都有时间后应能开启整组重复: %v", err)
+	}
+	enabled, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if enabled.RepeatRule != "weekly" {
+		t.Fatalf("主任务整组重复周期未保存: %+v", enabled)
+	}
+	if err := deleteWorkTask(appDB, userID, child1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := deleteWorkTask(appDB, userID, child2.ID); err != nil {
+		t.Fatal(err)
+	}
+	nowSingle, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nowSingle.RepeatRule != "none" {
+		t.Fatalf("删掉最后一个子任务后应清掉整组重复周期: %+v", nowSingle)
+	}
+}
+
+func TestWorkGroupRepeatWithoutRangeOnCompletedPastGroup(t *testing.T) {
+	cleanup := testDB(t)
+	defer cleanup()
+
+	const userID = 61
+	pastDue := time.Now().AddDate(0, -1, 0).Truncate(time.Second)
+	main, err := createWorkTask(appDB, userID, workTaskInput{Title: "年度计划"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child1, err := createWorkTask(appDB, userID, workTaskInput{Title: "子任务一", ParentID: main.ID, DueAt: &pastDue})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child2, err := createWorkTask(appDB, userID, workTaskInput{Title: "子任务二", ParentID: main.ID, DueAt: &pastDue})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, child := range []WorkTaskDTO{child1, child2} {
+		if _, err := setWorkTaskProgress(appDB, userID, child.ID, 100); err != nil {
+			t.Fatalf("complete child: %v", err)
+		}
+	}
+	completed, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !completed.EffectiveCompleted || completed.StartAt != nil || completed.EndAt != nil {
+		t.Fatalf("无时间段的历史整组应先普通结束: %+v", completed)
+	}
+	if _, err := updateWorkTask(appDB, userID, main.ID, workTaskInput{
+		Title: "年度计划", RepeatRule: "yearly",
+	}); err != nil {
+		t.Fatalf("enable yearly group repeat: %v", err)
+	}
+	parent, err := getWorkTaskDTO(appDB, userID, main.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDue := nextOccurrence(pastDue, "yearly")
+	if !parent.WaitingNextCycle || parent.CompletedAt != nil || parent.StartAt != nil || parent.EndAt != nil {
+		t.Fatalf("无时间段的历史整组补设每年重复后应等待下一年: %+v", parent)
+	}
+	if parent.NextCycleAt == nil || !parent.NextCycleAt.Equal(wantDue) {
+		t.Fatalf("下一次循环时间 = %v, want %v", parent.NextCycleAt, wantDue)
+	}
+	for _, id := range []uint{child1.ID, child2.ID} {
+		dto, err := getWorkTaskDTO(appDB, userID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dto.DueAt == nil || !dto.DueAt.Equal(wantDue) || !dto.WaitingNextCycle {
+			t.Fatalf("子任务应顺延到下一年的同一时间: %+v wantDue=%v", dto, wantDue)
+		}
+		var count int64
+		if err := appDB.Model(&Completion{}).Where("reminder_id = ? AND user_id = ?", id, userID).Count(&count).Error; err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("子任务 %d 应补一条完成记录，实际 %d", id, count)
+		}
+	}
+}
