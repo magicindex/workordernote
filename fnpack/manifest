@@ -1,5 +1,5 @@
 appname                    = workordernote
-version                    = 0.62.0
+version                    = 0.62.1
 display_name               = 工作序记
 desc                       = """
 任务、记事与日历一体的提醒应用：清单管理、定时提醒、记事归档、月历总览，支持站内消息、电子邮件、飞书机器人和 QQ 机器人通知。
@@ -19,6 +19,9 @@ service_port               = 8906
 checkport                  = false
 disable_authorization_path = false
 changelog                  = """
+v0.62.1 更新：
+1. 已完成页：完成时段、完成时间、清单合并到一行（顺序：完成时段 → 完成时间 → 清单）
+
 v0.62.0 更新：
 1. 工作提醒：有子任务的主任务支持整组重复周期，整组完成后自动顺延
 2. 工作提醒日期按重复周期缩短显示（每周只看日、每月看月日、每年看完整年月日）
