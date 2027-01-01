@@ -243,7 +243,11 @@ const localDay = (d) => new Date(d.getTime() + 8 * 3600 * 1000).toISOString().sl
     await sleep(500);
 
     const sub = await page.evaluate((ids) => {
-      const cards = [...document.querySelectorAll('[data-work-task="subtask"]')];
+      // 只统计本用例创建的两个主任务下面的子任务；运营/生产数据里可能还有别的
+      // 主任务（它们的子任务也在这个 DOM 里，但被 v-show 隐藏，高度是 0）。
+      const cards = [ids.mainShort, ids.mainLong].flatMap((id) => [
+        ...document.querySelectorAll(`[data-work-task="main"][data-work-id="${id}"] [data-work-task="subtask"]`),
+      ]);
       const heights = cards.map((el) => +el.getBoundingClientRect().height.toFixed(2));
       const styleOf = (el) => {
         if (!el) return null;
@@ -268,7 +272,7 @@ const localDay = (d) => new Date(d.getTime() + 8 * 3600 * 1000).toISOString().sl
         waiting: !!longCard?.querySelector('[data-work-waiting-label]'),
         repeat: !!longCard?.querySelector('[data-work-repeat]'),
       };
-    }, { childLong: childLong.id });
+    }, { ...ids, childLong: childLong.id });
 
     check('展开后出现 3 张子任务卡片', sub.count === 3, String(sub.count));
     check('子任务卡片高度彼此一致', sub.min > 0 && sub.max - sub.min <= 0.5,
