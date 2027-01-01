@@ -546,14 +546,24 @@
               <span v-if="entry.kind === 'note'" class="tiny-badge">记事</span>
               <span v-else-if="entry.repeat_rule && entry.repeat_rule !== 'none'" class="tiny-badge">{{ ruleLabel(entry.repeat_rule) }}</span>
             </div>
-            <div class="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-medium text-muted-foreground sm:mt-2">
-              <span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+            <!-- 已完成：完成时段、完成时间、清单合并到同一行（用户 2027-01-01 要求）。 -->
+            <div class="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-medium text-muted-foreground sm:mt-2" data-completed-meta>
+              <span
+                v-if="entry.kind !== 'note' && completionSpanRange(entry)"
+                class="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1 rounded-lg bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                data-completion-span
+              >
+                <span class="font-extrabold">完成时段</span>
+                <span class="break-words">{{ completionSpanRange(entry) }}</span>
+                <span class="whitespace-nowrap rounded-md bg-amber-400/20 px-1.5 py-0.5 font-extrabold text-amber-600 dark:bg-amber-400/10 dark:text-amber-300">{{ completionSpanDuration(entry) }}</span>
+              </span>
+              <span class="inline-flex items-center gap-1 whitespace-nowrap text-emerald-600 dark:text-emerald-400" data-completed-time>
                 <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9" stroke-width="1.8"/><path d="M12 7v5l3 2" stroke-width="1.8" stroke-linecap="round"/></svg>
                 {{ formatCompletedAt(entry.completed_at) }}
               </span>
               <template v-if="entry.list_name">
                 <span class="h-1 w-1 rounded-full bg-border"></span>
-                <span>{{ entry.list_name }}</span>
+                <span data-completed-list>{{ entry.list_name }}</span>
               </template>
               <template v-if="!entry.reminder_exists">
                 <span class="h-1 w-1 rounded-full bg-border"></span>
@@ -574,17 +584,6 @@
               :entries="completedEntryTimeline(entry)"
               class="mt-1.5"
             />
-            <!-- 完成时段（用户 2026-10-22）：录入时间 → 完成时间，并给出一共多久。
-                 记事创建即完成，没有「做完」的过程，所以只给任务显示。 -->
-            <div
-              v-if="entry.kind !== 'note' && completionSpanRange(entry)"
-              class="mt-1.5 inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
-              data-completion-span
-            >
-              <span class="font-extrabold">完成时段</span>
-              <span class="break-words">{{ completionSpanRange(entry) }}</span>
-              <span class="whitespace-nowrap rounded-md bg-amber-400/20 px-1.5 py-0.5 font-extrabold text-amber-600 dark:bg-amber-400/10 dark:text-amber-300">{{ completionSpanDuration(entry) }}</span>
-            </div>
           </button>
           <div class="row-actions">
             <!-- 撤销完成（用户 2026-11-09：点错了一条未结束的提醒，提前结束了，要求一键撤销）。
