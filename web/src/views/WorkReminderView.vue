@@ -4,7 +4,7 @@
       title="工作提醒"
       :icon="authStore.workReminderIcon"
       icon-tone="bg-amber-500/10 text-amber-600 dark:text-amber-300"
-      description="统一维护本职工作清单，对各项工作配置时间，到期准时提醒。主任务下可挂子任务，每个子任务单独设置提醒时间、完成进度与重复周期；只有单主任务时，提醒时间与周期设在主任务上。"
+      description="统一维护本职工作清单，对各项工作配置时间，到期准时提醒。主任务下可挂子任务，每个子任务单独设置提醒时间与完成进度；单主任务或整组任务都可以设置重复周期，整组完成后一起顺延到下一轮。"
     >
       <template #actions>
         <button type="button" class="btn-secondary !h-9 !px-3 text-xs" data-work-change-icon @click="iconPickerOpen = true">
