@@ -92,10 +92,10 @@
              （用来裁左边那条品牌色竖条），把发光放在它身上会被裁掉，所以套一层不裁剪的壳。 -->
         <div class="quick-shell flow-frame flow-glow">
           <div class="quick-card card-bg" :class="{ 'quick-card-expanded': quickExpanded }">
-        <div class="flex items-start gap-3">
+        <div class="flex items-start gap-2 sm:gap-3">
           <button
             type="button"
-            class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-brand-500/25 text-brand-500 transition hover:border-brand-500 hover:bg-brand-500/10"
+            class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-brand-500/25 text-brand-500 transition hover:border-brand-500 hover:bg-brand-500/10 sm:h-8 sm:w-8"
             aria-label="收起新建窗口"
             data-quick-collapse
             title="收起新建窗口（回到「新建」按钮）"
@@ -117,7 +117,7 @@
           <button v-if="quick.title" class="btn-primary !h-9 !px-4" :disabled="saving" @click="submitQuick">{{ saving ? '保存中' : quick.kind === 'note' ? '记下' : '添加' }}</button>
         </div>
 
-        <div class="mt-3 border-t border-border/60 pt-3 sm:mt-4 sm:pt-4">
+        <div class="mt-2 border-t border-border/60 pt-2 sm:mt-4 sm:pt-4">
           <!-- 计划页的输入窗口与今天页**刻意不同**（用户要求）：
                没有「记事」（计划里只有任务）、没有「今天/明天/本周末」这类相对快捷项，
                改成自定义的**开始 / 结束**（结束留空就是单点时间）+ 重复规则。 -->
@@ -192,14 +192,14 @@
               </select>
             </label>
             <button class="quick-chip !h-8" :class="{ active: quickExpanded }" @click="toggleQuickMore">
-              <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor"><path d="M12 6v.01M12 12v.01M12 18v.01" stroke-width="3" stroke-linecap="round"/></svg>
+              <svg viewBox="0 0 24 24" class="hidden h-4 w-4 sm:block" fill="none" stroke="currentColor"><path d="M12 6v.01M12 12v.01M12 18v.01" stroke-width="3" stroke-linecap="round"/></svg>
               更多
             </button>
             <span v-if="quick.start_at" class="ml-auto text-xs font-semibold text-brand-600 dark:text-brand-300">
               {{ planRangeLabel }}
             </span>
           </div>
-          <div v-else class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div v-else class="flex flex-wrap items-center gap-[3px] sm:gap-2">
             <button class="quick-chip" :class="{ active: quick.kind !== 'note' }" @click="setQuickKind('task')">任务</button>
             <button class="quick-chip" :class="{ active: quick.kind === 'note' }" @click="setQuickKind('note')">记事</button>
             <!-- 记事只有标题太单薄（用户 2026-11-11）：给一个「备注」开关，默认收起，点开写详细内容 -->
@@ -210,7 +210,7 @@
               data-quick-note-toggle
               @click="quickNotesOpen = !quickNotesOpen"
             >备注</button>
-            <span v-if="quick.kind !== 'note'" class="mx-0.5 h-4 w-px bg-border"></span>
+            <span v-if="quick.kind !== 'note'" class="mx-0.5 h-3 w-px bg-border sm:h-4"></span>
             <template v-if="quick.kind !== 'note'">
               <button class="quick-chip" :class="{ active: preset === 'today' }" @click="setPreset('today')">今天</button>
               <button class="quick-chip" :class="{ active: preset === 'tomorrow' }" @click="setPreset('tomorrow')">明天</button>
@@ -249,18 +249,18 @@
               </button>
               <!-- 清单选择常显（原来藏在「更多」里）：默认是「偏好设置 → 默认清单」里那一本，
                    临时想放到别的清单就在这里改，改完只影响这一次新建。 -->
-              <label class="ml-0.5 inline-flex items-center gap-1.5" title="这条提醒加到哪个清单（默认取偏好设置里的默认清单）">
+              <label class="ml-0.5 inline-flex items-center gap-1 sm:gap-1.5" title="这条提醒加到哪个清单（默认取偏好设置里的默认清单）">
                 <i class="h-2 w-2 shrink-0 rounded-full" :style="{ background: listColor(quickListColor) }"></i>
                 <select
                   v-model.number="quick.list_id"
-                  class="quick-chip max-w-[9rem] !px-2 !text-[11px]"
+                  class="quick-chip max-w-[5rem] !px-1.5 !text-[11px] sm:max-w-[9rem] sm:!px-2"
                   aria-label="选择清单"
                 >
                   <option v-for="list in navLists" :key="list.id" :value="list.id">{{ list.name }}</option>
                 </select>
               </label>
               <button class="quick-chip" :class="{ active: quickExpanded }" @click="toggleQuickMore">
-                <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor"><path d="M12 6v.01M12 12v.01M12 18v.01" stroke-width="3" stroke-linecap="round"/></svg>
+                <svg viewBox="0 0 24 24" class="hidden h-4 w-4 sm:block" fill="none" stroke="currentColor"><path d="M12 6v.01M12 12v.01M12 18v.01" stroke-width="3" stroke-linecap="round"/></svg>
                 更多
               </button>
             </template>
@@ -2604,7 +2604,12 @@ function onShortcut(e: KeyboardEvent) {
 <style scoped>
 .search-box { @apply flex h-10 min-w-0 flex-1 items-center gap-2 rounded-2xl border border-border/80 bg-surface/80 px-3 text-muted-foreground shadow-sm backdrop-blur transition focus-within:border-brand-500/40 focus-within:ring-4 focus-within:ring-brand-500/10 sm:h-11 sm:w-64 sm:flex-none; }
 .search-box input { @apply min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/65; }
-.quick-card { @apply relative overflow-hidden rounded-[24px] border border-border/70 p-3 shadow-[0_20px_50px_-30px_rgba(15,23,42,.35)] backdrop-blur-xl transition-all sm:p-5; }
+.quick-card { @apply relative overflow-hidden rounded-[24px] border border-border/70 p-2.5 shadow-[0_20px_50px_-30px_rgba(15,23,42,.35)] backdrop-blur-xl transition-all sm:p-5; }
+/* 手机端新建卡片精简（用户 2027-01-01）：芯片更矮更窄、间距收紧，
+   让 任务/记事/今天/明天/清单/更多 尽量排在一行；桌面端保持原尺寸。 */
+@media (max-width: 640px) {
+  .quick-card .quick-chip { height: 26px; padding-left: 7px; padding-right: 7px; gap: 3px; }
+}
 /* 收起态的「新建」按钮（用户要求：新建提醒控件折叠成一个按钮、放到搜索框左边）：
    **实线边框 + 流光**（.flow-frame 那条旋转的 1px 光带，见 style.css）——
    边框本身仍是实线，光带叠在它上面转，所以看起来是「实线在流动」。 */
