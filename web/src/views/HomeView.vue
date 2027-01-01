@@ -214,7 +214,9 @@
             <template v-if="quick.kind !== 'note'">
               <button class="quick-chip" :class="{ active: preset === 'today' }" @click="setPreset('today')">今天</button>
               <button class="quick-chip" :class="{ active: preset === 'tomorrow' }" @click="setPreset('tomorrow')">明天</button>
-              <button class="quick-chip" :class="{ active: preset === 'weekend' }" @click="setPreset('weekend')">本周末</button>
+              <!-- 手机版（用户 2027-01-01）：本周末 / 选择日期 / 不重复 / 重要 收进「更多」面板，
+                   主行只留 今天 / 明天 / 清单 / 更多。桌面端仍在这一排。 -->
+              <button v-if="!isNarrow" class="quick-chip" :class="{ active: preset === 'weekend' }" @click="setPreset('weekend')">本周末</button>
               <!-- 日期芯片只负责「自己挑一天」（用户 2026-11-12 截图：「默认选择今天，
                    本周末后边日期不应该被选择，同时选中今天和时间，容易出现冲突，
                    这个时间控件删除不保留」）：
@@ -224,7 +226,7 @@
                        和「今天」芯片的 23:59 打架）。挑了哪天，就落到那天 23:59。
                    「清空」按钮已撤掉（用户 2026-11-13：「清空没有意义」）：日期只能从
                    三个相对芯片或日期选择器来，提交时总有一个日期。 -->
-              <span class="relative inline-flex items-center gap-1">
+              <span v-if="!isNarrow" class="relative inline-flex items-center gap-1">
                 <button
                   ref="quickDateAnchor"
                   type="button"
@@ -235,14 +237,14 @@
                 >{{ !preset && quick.due_at ? formatDayOnly(quick.due_at) : '选择日期' }}</button>
                 <LunarDatePicker v-if="quickDateOpen" v-model="quickDatePicked" :anchor-el="quickDateAnchor" @commit="quickDateOpen = false" />
               </span>
-              <select v-model="quick.repeat_rule" class="quick-chip max-w-[6.5rem] !px-2 !text-[11px]" data-quick-repeat aria-label="重复">
+              <select v-if="!isNarrow" v-model="quick.repeat_rule" class="quick-chip max-w-[6.5rem] !px-2 !text-[11px]" data-quick-repeat aria-label="重复">
                 <option value="none">不重复</option>
                 <option value="daily">每天</option>
                 <option value="weekly">每周</option>
                 <option value="monthly">每月</option>
                 <option value="yearly">每年</option>
               </select>
-              <button class="quick-chip" :class="{ active: quick.priority === 3 }" @click="quick.priority = quick.priority === 3 ? 0 : 3">
+              <button v-if="!isNarrow" class="quick-chip" :class="{ active: quick.priority === 3 }" @click="quick.priority = quick.priority === 3 ? 0 : 3">
                 <span class="text-rose-500">!!!</span> 重要
               </button>
               <!-- 清单选择常显（原来藏在「更多」里）：默认是「偏好设置 → 默认清单」里那一本，
@@ -299,11 +301,41 @@
               class="quick-panel relative mt-3 grid gap-2.5 rounded-2xl bg-muted/65 p-3 sm:mt-4 sm:grid-cols-2 sm:gap-3 sm:p-4 lg:grid-cols-4"
               data-quick-panel
             >
-              <!-- 「更多」里只剩「备注」一项（用户 2026-11-11 截图：「只保留备注，其他都取消，
+              <!-- 「更多」里原来只剩「备注」一项（用户 2026-11-11 截图：「只保留备注，其他都取消，
                    备注尺寸增大 3 行」）：按农历循环 / 过期提醒频率 / 通知方式三块从快速新建里撤掉，
-                   需要时点开这条的编辑面板（ReminderEditor）再改；日期与重复在上面的芯片行。
+                   需要时点开这条的编辑面板（ReminderEditor）再改。
+                   手机版（用户 2027-01-01）：把 本周末 / 选择日期 / 不重复 / 重要 也收进这里，
+                   桌面端仍在芯片行；计划页的 重复/重要 不动。
                    备注从单行输入换成 3 行文本域（`!h-auto` 盖掉 .compact-input 的 h-9，rows=3 才生效），
                    整行铺满 —— 手机端也不会被压成一行的窄条。 -->
+              <div
+                v-if="isNarrow && !isPlanned"
+                class="flex flex-wrap items-center gap-1.5"
+                data-quick-more-mobile
+              >
+                <button class="quick-chip" :class="{ active: preset === 'weekend' }" @click="setPreset('weekend')">本周末</button>
+                <span class="relative inline-flex items-center gap-1">
+                  <button
+                    ref="quickDateAnchor"
+                    type="button"
+                    class="quick-chip"
+                    :class="{ active: !preset && !!quick.due_at, '!border-brand-500/50': quickDateOpen }"
+                    data-quick-date
+                    @click="quickDateOpen = !quickDateOpen"
+                  >{{ !preset && quick.due_at ? formatDayOnly(quick.due_at) : '选择日期' }}</button>
+                  <LunarDatePicker v-if="quickDateOpen" v-model="quickDatePicked" :anchor-el="quickDateAnchor" @commit="quickDateOpen = false" />
+                </span>
+                <select v-model="quick.repeat_rule" class="quick-chip max-w-[6.5rem] !px-2 !text-[11px]" data-quick-repeat aria-label="重复">
+                  <option value="none">不重复</option>
+                  <option value="daily">每天</option>
+                  <option value="weekly">每周</option>
+                  <option value="monthly">每月</option>
+                  <option value="yearly">每年</option>
+                </select>
+                <button class="quick-chip" :class="{ active: quick.priority === 3 }" data-quick-priority @click="quick.priority = quick.priority === 3 ? 0 : 3">
+                  <span class="text-rose-500">!!!</span> 重要
+                </button>
+              </div>
               <label class="field-label sm:col-span-2 lg:col-span-4">
                 备注
                 <textarea
@@ -2284,7 +2316,12 @@ function collapseQuickAdd() {
 // （用户 2026-11-11 报的就是这个）。先收起键盘，再把面板滚进可见区域。
 async function toggleQuickMore() {
   quickExpanded.value = !quickExpanded.value
-  if (!quickExpanded.value) return
+  if (!quickExpanded.value) {
+    // 手机版日期选择器在「更多」面板里；面板收起时把选择器一起关掉，
+    // 避免下次展开时凭空又弹出来。
+    if (isNarrow.value) quickDateOpen.value = false
+    return
+  }
   if (isNarrow.value) (document.activeElement as HTMLElement | null)?.blur?.()
   await nextTick()
   document.querySelector('[data-quick-panel]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
