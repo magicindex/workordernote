@@ -164,7 +164,9 @@ const clickEl = (page, selector) => page.evaluate((selector) => {
       };
     }, SUB_TITLE);
     check('子任务单独显示提醒时间/重复周期/完成进度',
-      !!subState && subState.due.includes('1月2日') && subState.repeat === '每天' && subState.progress === '75%',
+      !!subState && subState.due.includes('15:00')
+        && (subState.due.includes('1月2日') || subState.due.includes('明天') || subState.due.includes('今天'))
+        && subState.repeat === '每天' && subState.progress === '75%',
       JSON.stringify(subState));
 
     // 后端状态：主任务自己的提醒时间/周期已清掉，子任务保留自己的设置与进度。

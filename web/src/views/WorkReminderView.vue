@@ -132,7 +132,7 @@
                   v-if="task.effective_completed"
                   class="ml-1.5"
                   data-work-ended-label
-                >· {{ task.waiting_next_cycle && task.next_cycle_at ? ('等待下次循环 · ' + formatDue(task.next_cycle_at)) : '已结束' }}</span>
+                >· {{ task.waiting_next_cycle && task.next_cycle_at ? ('等待下次循环 · ' + formatDue(task.next_cycle_at, task.repeat_rule)) : '已结束' }}</span>
               </p>
             </div>
             <div class="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
@@ -155,9 +155,10 @@
               v-if="task.start_at && task.end_at"
               type="button"
               class="work-chip"
+              :title="formatDateRange(task.start_at, task.end_at, 'yearly')"
               data-work-range-label
               @click="openEdit(task)"
-            >{{ formatDateRange(task.start_at, task.end_at) }}</button>
+            >{{ formatDateRange(task.start_at, task.end_at, task.repeat_rule) }}</button>
             <span v-else class="text-[11px] text-muted-foreground" data-work-range-empty>未设置（子任务时间不受限制）</span>
             <span v-if="task.repeat_rule !== 'none'" class="work-chip" data-work-main-repeat>{{ repeatLabel(task.repeat_rule) }}</span>
             <button type="button" class="work-action ml-auto" data-work-range-edit @click="openEdit(task)">修改时间</button>
@@ -169,11 +170,11 @@
             class="mx-3 mb-3 flex min-h-[44px] flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-2 sm:mx-4 sm:mb-4"
             data-work-main-reminder
           >
-            <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(task) }" data-work-due @click="openEdit(task)">
+            <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(task) }" :title="formatDueFull(task.due_at)" data-work-due @click="openEdit(task)">
               <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" aria-hidden="true">
                 <circle cx="12" cy="12" r="8.2" stroke-width="1.7"/><path d="M12 7.5V12l3 1.8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
-              {{ formatDue(task.due_at) }}
+              {{ formatDue(task.due_at, task.repeat_rule) }}
             </button>
             <span v-if="task.repeat_rule !== 'none'" class="work-chip" data-work-repeat>
               {{ repeatLabel(task.repeat_rule) }}
@@ -272,8 +273,8 @@
                   <p class="mt-0.5 truncate text-[10px] font-bold tracking-[0.12em] text-muted-foreground" title="工作安排 · 子任务" data-work-meta>工作安排 · 子任务</p>
                 </div>
                 <div class="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
-                  <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(child), 'work-chip-ended': child.effective_completed }" data-work-due @click="openEdit(child)">
-                    {{ formatDue(child.due_at) }}
+                  <button type="button" class="work-chip" :class="{ 'work-chip-overdue': isOverdue(child), 'work-chip-ended': child.effective_completed }" :title="formatDueFull(child.due_at)" data-work-due @click="openEdit(child)">
+                    {{ formatDue(child.due_at, effectiveWorkRepeat(task, child)) }}
                   </button>
                   <span v-if="task.repeat_rule === 'none' && child.repeat_rule !== 'none'" class="work-chip" data-work-repeat>{{ repeatLabel(child.repeat_rule) }}</span>
                   <span v-if="child.repeat_notify_minutes > 0" class="work-chip" data-work-repeat-notify>{{ notifyIntervalLabel(child.repeat_notify_minutes) }}</span>
@@ -394,8 +395,9 @@
               <p
                 v-if="form.parentId > 0 && formParentRangeStart && formParentRangeEnd"
                 class="mt-1 text-[10px] leading-4 text-muted-foreground"
+                :title="formatDateRange(formParentRangeStart, formParentRangeEnd, 'yearly')"
                 data-work-parent-range-hint
-              >主任务时间段：{{ formatDateRange(formParentRangeStart, formParentRangeEnd) }}；子任务提醒时间只能在此范围内选择，未填时默认当前时间。</p>
+              >主任务时间段：{{ formatDateRange(formParentRangeStart, formParentRangeEnd, formParentRepeat) }}；子任务提醒时间只能在此范围内选择，未填时默认当前时间。</p>
             </div>
             <div
               v-if="form.parentId > 0 && formParentRepeat !== 'none'"
@@ -456,8 +458,8 @@
                   @click="form.progress = p"
                 >{{ p }}%</button>
               </div>
-              <p v-if="formWaiting" class="mt-1 text-[10px] leading-4 text-muted-foreground" data-work-waiting-hint>
-                本轮已完成，等待下次循环{{ formNextCycleAt ? '（' + formatDue(formNextCycleAt) + '）' : '' }}；下次循环开始后可调整进度。
+              <p v-if="formWaiting" class="mt-1 text-[10px] leading-4 text-muted-foreground" :title="formNextCycleAt ? formatDueFull(formNextCycleAt) : undefined" data-work-waiting-hint>
+                本轮已完成，等待下次循环{{ formNextCycleAt ? '（' + formatDue(formNextCycleAt, formEffectiveRepeat) + '）' : '' }}；下次循环开始后可调整进度。
               </p>
             </div>
           </div>
@@ -630,6 +632,10 @@ const formParentRangeStart = ref('')
 const formParentRangeEnd = ref('')
 // 子任务所属主任务的整组重复周期；有值时子任务表单隐藏自己的重复设置。
 const formParentRepeat = ref('none')
+const formEffectiveRepeat = computed(() => {
+  if (form.parentId > 0 && formParentRepeat.value !== 'none') return formParentRepeat.value
+  return form.repeat_rule || 'none'
+})
 // 有子任务没设提醒时间时，整组重复不能保存（主任务时间段仍可先保存）。
 const formChildrenMissingDue = ref(false)
 
@@ -650,12 +656,17 @@ const deleteMessage = computed(() => {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-function formatDue(value: string | null | undefined) {
+function formatDue(value: string | null | undefined, rule = 'none') {
   if (!value) return '任何时候'
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return '任何时候'
   const now = new Date()
   const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  // 重复任务的日期按周期缩短：每周只看日，每月看月日，每年看完整年月日。
+  // 每天/不重复维持原来的“今天/明天，本年省略年”。
+  if (rule === 'weekly') return `${d.getDate()}日 ${time}`
+  if (rule === 'monthly') return `${d.getMonth() + 1}月${d.getDate()}日 ${time}`
+  if (rule === 'yearly') return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${time}`
   const sameDay = d.toDateString() === now.toDateString()
   const tomorrow = new Date(now)
   tomorrow.setDate(now.getDate() + 1)
@@ -665,13 +676,27 @@ function formatDue(value: string | null | undefined) {
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${time}`
 }
 
+/** 悬停提示用完整日期时间，不受重复周期缩短影响。 */
+function formatDueFull(value: string | null | undefined) {
+  if (!value) return '任何时候'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return '任何时候'
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** 工作提醒里“生效的重复周期”：整组重复优先，否则用任务自己的。 */
+function effectiveWorkRepeat(task: WorkTask, child?: WorkTask) {
+  if (task.repeat_rule && task.repeat_rule !== 'none') return task.repeat_rule
+  return child?.repeat_rule || 'none'
+}
+
 /** 主任务卡片标题下方那行信息的完整文本；窄屏裁切时用 title 悬停看全。 */
 function workMainMetaText(task: WorkTask) {
   let text = '工作安排 · 主任务'
   if (task.children.length) text += ` · ${task.children.length} 个子任务`
   if (task.effective_completed) {
     text += task.waiting_next_cycle && task.next_cycle_at
-      ? ` · 等待下次循环 · ${formatDue(task.next_cycle_at)}`
+      ? ` · 等待下次循环 · ${formatDueFull(task.next_cycle_at)}`
       : ' · 已结束'
   }
   return text
@@ -691,18 +716,21 @@ function toDateInput(value: string | null | undefined) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-function formatDateSpan(value: string | null | undefined) {
+function formatDateSpan(value: string | null | undefined, rule = 'none') {
   if (!value) return ''
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return ''
+  if (rule === 'weekly') return `${d.getDate()}日`
+  if (rule === 'monthly') return `${d.getMonth() + 1}月${d.getDate()}日`
+  if (rule === 'yearly') return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
   const now = new Date()
   const base = `${d.getMonth() + 1}月${d.getDate()}日`
   return d.getFullYear() === now.getFullYear() ? base : `${d.getFullYear()}年${base}`
 }
 
-function formatDateRange(start: string | null | undefined, end: string | null | undefined) {
-  const a = formatDateSpan(start)
-  const b = formatDateSpan(end)
+function formatDateRange(start: string | null | undefined, end: string | null | undefined, rule = 'none') {
+  const a = formatDateSpan(start, rule)
+  const b = formatDateSpan(end, rule)
   if (!a || !b) return ''
   return `${a} – ${b}`
 }
@@ -1120,7 +1148,10 @@ function openCreateSub(parent: WorkTask) {
   resetForm()
   formKind.value = 'sub'
   form.parentId = parent.id
-  formParentRepeat.value = parent.repeat_rule || 'none'
+  // 父任务还没有子任务时，它的 repeat_rule 是单主任务自己的周期（加了第一个
+  // 子任务后主任务自己的时间/周期会被清掉），不能当成整组重复；只有父任务
+  // 已经有子任务时，父任务的 repeat_rule 才是整组重复周期。
+  formParentRepeat.value = parent.children.length > 0 ? (parent.repeat_rule || 'none') : 'none'
   if (parent.start_at && parent.end_at) {
     formParentRangeStart.value = parent.start_at
     formParentRangeEnd.value = parent.end_at
@@ -1392,10 +1423,10 @@ async function toggleDone(task: WorkTask) {
     const parent = task.parent_id > 0 ? findTask(task.parent_id) : null
     if (completing && parent && parent.repeat_rule !== 'none') {
       notice.value = parent.waiting_next_cycle && parent.next_cycle_at
-        ? `已完成本次，整组等待下次循环：${formatDue(parent.next_cycle_at)}`
+        ? `已完成本次，整组等待下次循环：${formatDue(parent.next_cycle_at, parent.repeat_rule)}`
         : '已标记完成'
     } else if (completing && task.repeat_rule && task.repeat_rule !== 'none') {
-      notice.value = next ? `已完成本次，下一次提醒：${formatDue(next.due_at)}` : '已完成本次'
+      notice.value = next ? `已完成本次，下一次提醒：${formatDue(next.due_at, task.repeat_rule)}` : '已完成本次'
     } else {
       notice.value = completing ? '已标记完成' : '已恢复为未完成'
     }
